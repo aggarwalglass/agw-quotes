@@ -754,8 +754,28 @@ function viewEdit(){
     <label class="f">Terms &amp; conditions<textarea id="q-terms" data-q="terms" rows="4">${esc(q.terms)}</textarea></label>
   </div></section>
 
+  ${q.id ? (q.odoo && q.odoo.name ? `<section class="panel"><div class="row note"><b>In Odoo: ${esc(q.odoo.name)}</b><span>&nbsp;· ${esc(q.odoo.partner||"")} · sent ${esc(q.odoo.at||"")} by ${esc(q.odoo.by||"")}</span></div></section>` :
+    state.odooForm ? `<section class="panel"><div class="note"><b>Send to Odoo.</b> Only for a final quote. The client is found in Odoo by mobile number, or created.</div><div class="grid two">
+      <label class="f">Client name<input id="o-name" value="${esc(cl.name)}"></label>
+      <label class="f">Mobile (10 digits)<input id="o-phone" inputmode="tel" value="${esc(cl.phone)}"></label>
+      <label class="f">City<input id="o-city" value=""></label>
+      <label class="f">GSTIN (if any)<input id="o-gstin" value="${esc(cl.gstin)}"></label>
+      <label class="f" style="grid-column:1/-1">Address (optional)<textarea id="o-address" rows="2">${esc(cl.address)}</textarea></label>
+    </div><div class="row"><button class="btn" id="odooSend">Send to Odoo</button><button class="btn ghost" id="odooCancel">Cancel</button></div></section>` : "") : ""}
+
+  ${q.odoo && q.odoo.id ? `<section class="panel"><div class="note"><b>Advances</b> (booked here, checked and matched by accounts)</div>
+    ${(q.advances||[]).map(x=>`<div class="row note"><span>Rs. ${inr(num(x.amount))} · ${esc(x.date||"")}${x.ref?` · ${esc(x.ref)}`:""} · by ${esc(x.by||"")}</span><span class="spacer"></span><span>${esc(x.status||"")}</span></div>`).join("") || `<div class="note">No advance booked yet.</div>`}
+    ${state.advForm ? `<div class="grid two">
+      <label class="f">Payment screenshot<input id="a-img" type="file" accept="image/*"></label>
+      <label class="f">Amount (Rs.)<input id="a-amt" inputmode="decimal" value=""></label>
+      <label class="f">Payment date<input id="a-date" type="date" value="${today()}"></label>
+      <label class="f">UTR / reference (optional)<input id="a-ref" value=""></label>
+    </div><div class="row"><button class="btn" id="advSend">Book advance</button><button class="btn ghost" id="advCancel">Cancel</button></div>`
+    : `<div class="row"><button class="btn" id="advOpen">Advance received</button></div>`}</section>` : ""}
+
   <div class="row">
     ${q.id ? `<button class="btn" id="dup">Duplicate as new quote</button>` : ""}
+    ${q.id && !(q.odoo && q.odoo.name) && !state.odooForm ? `<button class="btn" id="odooOpen">Send to Odoo (final)</button>` : ""}
     <span class="spacer"></span>
     ${q.id ? (state.confirmDel ? `<span class="confirm">Delete ${esc(q.number)} for good? <button class="btn danger" id="delYes">Delete</button><button class="btn ghost" id="delNo">Keep</button></span>` : `<button class="btn danger" id="del">Delete quote</button>`) : ""}
   </div>`;
@@ -962,6 +982,40 @@ function bind(){
   on("back","click", () => setView("quotes"));
   on("save","click", () => saveQuote());
   on("pdf","click", makePdf);
+  on("odooOpen","click", () => { if(state.dirty){ toast("Save the quote first"); return; } state.odooForm=true; render(); });
+  on("odooCancel","click", () => { state.odooForm=false; render(); });
+  on("odooSend","click", async () => {
+    const v = id => ($("#"+id) ? $("#"+id).value.trim() : "");
+    const client = {name:v("o-name"), phone:v("o-phone"), city:v("o-city"), gstin:v("o-gstin").toUpperCase(), address:v("o-address"), state:(q.client||{}).state||""};
+    if(!client.name || client.phone.replace(/\D/g,"").slice(-10).length!==10 || !client.city){ toast("Name, 10-digit mobile and city are needed"); return; }
+    const b=$("#odooSend"); if(b){ b.disabled=true; b.textContent="Sending..."; }
+    try{
+      const r = await api("toOdoo", {id:q.id, client});
+      if(r.error) throw new Error(r.error);
+      q.odoo = {name:r.odoo, partner:r.partner||client.name, at:new Date().toLocaleString("en-IN"), by:(gate.me&&gate.me.name)||""};
+      const inList = state.quotes.find(x=>x.id===q.id); if(inList) inList.odoo = q.odoo;
+      state.odooForm=false; render(); toast("Sent to Odoo: " + r.odoo + (r.newClient ? " (new client created)" : ""));
+    }catch(e){ if(b){ b.disabled=false; b.textContent="Send to Odoo"; } toast(String(e.message||e)); }
+  });
+  on("advOpen","click", () => { state.advForm=true; render(); });
+  on("advCancel","click", () => { state.advForm=false; render(); });
+  on("advSend","click", async () => {
+    const f = $("#a-img") && $("#a-img").files[0], amt = num(($("#a-amt")||{}).value), date = ($("#a-date")||{}).value || today(), ref = (($("#a-ref")||{}).value||"").trim();
+    if(!f){ toast("Attach the client's payment screenshot"); return; }
+    if(!(amt > 0)){ toast("Enter the amount"); return; }
+    const b=$("#advSend"); if(b){ b.disabled=true; b.textContent="Sending..."; }
+    try{
+      const image = await new Promise((ok, bad) => { const img = new Image(), url = URL.createObjectURL(f);
+        img.onload = () => { const sc = Math.min(1, 1100/Math.max(img.width, img.height)), cv = document.createElement("canvas");
+          cv.width = Math.round(img.width*sc); cv.height = Math.round(img.height*sc); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+          URL.revokeObjectURL(url); ok(cv.toDataURL("image/jpeg", 0.6)); };
+        img.onerror = () => bad(new Error("Could not read the picture")); img.src = url; });
+      const r = await api("advance", {id:q.id, amount:amt, date, ref, image});
+      if(r.error) throw new Error(r.error);
+      q.advances = r.advances || q.advances; const inList = state.quotes.find(x=>x.id===q.id); if(inList) inList.advances = q.advances;
+      state.advForm=false; render(); toast("Advance booked. Accounts will check it.");
+    }catch(e){ if(b){ b.disabled=false; b.textContent="Book advance"; } toast(String(e.message||e)); }
+  });
   on("dup","click", () => { const d = clone(q); d.id=null; d.number=nextNumber(); d.date=today(); d.validTill=addDays(d.date, num(state.firm.validityDays)||15); d.status="Draft"; state.edit=d; state.dirty=true; render(); toast("Copied. Save to keep the new quote"); });
   on("del","click", () => { state.confirmDel=true; render(); });
   on("delNo","click", () => { state.confirmDel=false; render(); });

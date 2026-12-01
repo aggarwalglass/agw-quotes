@@ -216,6 +216,8 @@ function handle_(req) {
     case 'blockDevice': return setDevice_(req, a, 'blocked');
     case 'removeDevice': return setDevice_(req, a, 'remove');
     case 'sheetValues': return sheetValues_(req, a);
+    case 'advance': { var l3 = LockService.getScriptLock(); l3.waitLock(30000); try { return advance_(req, a); } finally { l3.releaseLock(); } }
+    case 'toOdoo': { var l2 = LockService.getScriptLock(); l2.waitLock(20000); try { return toOdoo_(req, a); } finally { l2.releaseLock(); } }
     default: return { error: 'Unknown action' };
   }
 }
@@ -249,4 +251,67 @@ function setupOwner() {
   var first = book_().getSheetByName('Sheet1'); if (first && first.getLastRow() === 0 && book_().getSheets().length > 1) book_().deleteSheet(first);
   Logger.log('Imported ' + imported + ' records from the old app.');
   Logger.log('Owner login ready. Mobile: 9814043755  PIN: ' + pin + '  (change it later in Team & devices). The first device you log in on is approved automatically.');
+}
+
+/* ---------------- Send a final quote to Odoo (1 Dec 2026) ----------------
+ * Quotes stay here with the app's own numbering. Only when a quote is final, "Send to Odoo" asks for the
+ * client's basic details and creates the client (if new) and the quotation in Odoo. Script property ODOO_KEY
+ * must hold the key from Odoo (System Parameter agw.quote.api_key). */
+var ODOO_URL = 'https://aggarwal-glass.sh-spectre.com/website/action/agw-quote-api';
+function toOdoo_(req, a) {
+  var key = PropertiesService.getScriptProperties().getProperty('ODOO_KEY');
+  if (!key) throw new Error('Odoo link is not set up yet (ODOO_KEY missing).');
+  var id = String(req.id || ''), d = readData_().filter(function (x) { return x.coll === 'quotes' && x.id === id && !x.deleted; })[0];
+  if (!d) throw new Error('Save the quote first.');
+  var q = JSON.parse(d.json || '{}');
+  if (!visible_(d, q, a)) throw new Error('This belongs to another salesperson.');
+  if (q.odoo && q.odoo.name) return { ok: true, odoo: q.odoo.name, existing: true };
+  var c = req.client || {}, ph = phone_(c.phone);
+  if (!String(c.name || '').trim() || ph.length !== 10 || !String(c.city || '').trim()) throw new Error('Client name, 10-digit mobile and city are needed.');
+  var sp = q.sp && (q.sp.phone || q.sp.name) ? q.sp : { id: a.staff.id, name: a.staff.name, phone: a.staff.phone };
+  if (!sp.phone) { var sx = staffList_().filter(function (s) { return s.id === sp.id; })[0]; sp.phone = sx ? sx.phone : a.staff.phone; }
+  q.sp = sp;
+  var qs = { key: key, op: 'push', quote: JSON.stringify(q), client: JSON.stringify(c) };
+  var url = ODOO_URL + '?' + Object.keys(qs).map(function (k) { return k + '=' + encodeURIComponent(qs[k]); }).join('&');
+  var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true }), res;
+  try { res = JSON.parse(r.getContentText()); } catch (x) { throw new Error('Odoo did not answer (' + r.getResponseCode() + ').'); }
+  if (!res.ok) throw new Error(res.error || 'Odoo refused the quote.');
+  q.client = q.client || {};
+  q.client.name = q.client.name || c.name; q.client.phone = q.client.phone || ph;
+  if (c.gstin && !q.client.gstin) q.client.gstin = c.gstin;
+  q.odoo = { name: res.odoo, id: res.id, partner: res.partner, at: stamp_(), by: a.staff.name };
+  put_('quotes', id, q, false, a);
+  return { ok: true, odoo: res.odoo, partner: res.partner, newClient: !!res.newClient };
+}
+
+/* ---------------- Advance received, with the client's payment screenshot (1 Dec 2026) ----------------
+ * Only on a quote already sent to Odoo. Creates a DRAFT advance (customer receipt) in Odoo against that client,
+ * with the screenshot attached. The accounts team (Kalra) checks it against the bank and posts / matches it. */
+function odooGet_(params) {
+  var key = PropertiesService.getScriptProperties().getProperty('ODOO_KEY');
+  if (!key) throw new Error('Odoo link is not set up yet (ODOO_KEY missing).');
+  params.key = key;
+  var url = ODOO_URL + '?' + Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+  var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true }), res;
+  try { res = JSON.parse(r.getContentText()); } catch (x) { throw new Error('Odoo did not answer (' + r.getResponseCode() + ').'); }
+  if (!res.ok) throw new Error(res.error || 'Odoo refused.');
+  return res;
+}
+function advance_(req, a) {
+  var id = String(req.id || ''), d = readData_().filter(function (x) { return x.coll === 'quotes' && x.id === id && !x.deleted; })[0];
+  if (!d) throw new Error('Quote not found.');
+  var q = JSON.parse(d.json || '{}');
+  if (!visible_(d, q, a)) throw new Error('This belongs to another salesperson.');
+  if (!q.odoo || !q.odoo.id) throw new Error('Send the quote to Odoo first.');
+  var amt = Number(req.amount || 0), img = String(req.image || '').replace(/^data:[^,]*,/, '');
+  if (!(amt > 0)) throw new Error('Enter the amount.');
+  if (img.length < 200) throw new Error('Attach the payment screenshot.');
+  if (img.length > 3000000) throw new Error('Screenshot is too large.');
+  var tok = Utilities.getUuid().replace(/-/g, ''), size = 6000;
+  for (var i = 0, n = 0; i < img.length; i += size, n++) odooGet_({ op: 'adv_chunk', token: tok, seq: n, data: img.slice(i, i + size) });
+  var res = odooGet_({ op: 'adv_done', token: tok, so: q.odoo.id, amount: amt, date: String(req.date || '').slice(0, 10), ref: String(req.ref || '').slice(0, 60), by: a.staff.name });
+  q.advances = q.advances || [];
+  q.advances.push({ amount: amt, date: String(req.date || '').slice(0, 10), ref: String(req.ref || ''), by: a.staff.name, at: stamp_(), odoo: res.payment, status: 'Waiting for accounts' });
+  put_('quotes', id, q, false, a);
+  return { ok: true, payment: res.payment, advances: q.advances };
 }
