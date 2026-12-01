@@ -271,11 +271,8 @@ function toOdoo_(req, a) {
   var sp = q.sp && (q.sp.phone || q.sp.name) ? q.sp : { id: a.staff.id, name: a.staff.name, phone: a.staff.phone };
   if (!sp.phone) { var sx = staffList_().filter(function (s) { return s.id === sp.id; })[0]; sp.phone = sx ? sx.phone : a.staff.phone; }
   q.sp = sp;
-  var qs = { key: key, op: 'push', quote: JSON.stringify(q), client: JSON.stringify(c) };
-  var url = ODOO_URL + '?' + Object.keys(qs).map(function (k) { return k + '=' + encodeURIComponent(qs[k]); }).join('&');
-  var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true }), res;
-  try { res = JSON.parse(r.getContentText()); } catch (x) { throw new Error('Odoo did not answer (' + r.getResponseCode() + ').'); }
-  if (!res.ok) throw new Error(res.error || 'Odoo refused the quote.');
+  var up = odooUpload_(JSON.stringify({ quote: q, client: c }));
+  var res = odooGet_({ op: 'push', token: up.token, n: up.n });
   q.client = q.client || {};
   q.client.name = q.client.name || c.name; q.client.phone = q.client.phone || ph;
   if (c.gstin && !q.client.gstin) q.client.gstin = c.gstin;
@@ -297,6 +294,31 @@ function odooGet_(params) {
   if (!res.ok) throw new Error(res.error || 'Odoo refused.');
   return res;
 }
+/* Google allows a link of only ~2,000 characters and Odoo refuses outside form posts, so big data (the quote,
+ * a screenshot) goes to Odoo in small pieces, many at a time; Odoo joins them in order (op 'chunk'). */
+function odooUpload_(text) {
+  var key = PropertiesService.getScriptProperties().getProperty('ODOO_KEY');
+  if (!key) throw new Error('Odoo link is not set up yet (ODOO_KEY missing).');
+  var tok = Utilities.getUuid().replace(/-/g, ''), max = 1500, parts = [], cur = '', len = 0;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i), cc = text.charCodeAt(i);
+    if (cc >= 0xD800 && cc <= 0xDBFF && i + 1 < text.length) ch += text.charAt(++i);
+    var e = encodeURIComponent(ch);
+    if (len + e.length > max) { parts.push(cur); cur = ''; len = 0; }
+    cur += e; len += e.length;
+  }
+  if (cur) parts.push(cur);
+  var base = ODOO_URL + '?key=' + encodeURIComponent(key) + '&op=chunk&token=' + tok;
+  for (var b = 0; b < parts.length; b += 20) {
+    var reqs = [];
+    for (var j = b; j < Math.min(b + 20, parts.length); j++) reqs.push({ url: base + '&seq=' + j + '&data=' + parts[j], muteHttpExceptions: true });
+    UrlFetchApp.fetchAll(reqs).forEach(function (r) {
+      var res; try { res = JSON.parse(r.getContentText()); } catch (x) { throw new Error('Odoo did not answer (' + r.getResponseCode() + ').'); }
+      if (!res.ok) throw new Error(res.error || 'Odoo refused.');
+    });
+  }
+  return { token: tok, n: parts.length };
+}
 function advance_(req, a) {
   var id = String(req.id || ''), d = readData_().filter(function (x) { return x.coll === 'quotes' && x.id === id && !x.deleted; })[0];
   if (!d) throw new Error('Quote not found.');
@@ -307,9 +329,8 @@ function advance_(req, a) {
   if (!(amt > 0)) throw new Error('Enter the amount.');
   if (img.length < 200) throw new Error('Attach the payment screenshot.');
   if (img.length > 3000000) throw new Error('Screenshot is too large.');
-  var tok = Utilities.getUuid().replace(/-/g, ''), size = 6000;
-  for (var i = 0, n = 0; i < img.length; i += size, n++) odooGet_({ op: 'adv_chunk', token: tok, seq: n, data: img.slice(i, i + size) });
-  var res = odooGet_({ op: 'adv_done', token: tok, so: q.odoo.id, amount: amt, date: String(req.date || '').slice(0, 10), ref: String(req.ref || '').slice(0, 60), by: a.staff.name });
+  var up = odooUpload_(img);
+  var res = odooGet_({ op: 'adv_done', token: up.token, n: up.n, so: q.odoo.id, amount: amt, date: String(req.date || '').slice(0, 10), ref: String(req.ref || '').slice(0, 60), by: a.staff.name });
   q.advances = q.advances || [];
   q.advances.push({ amount: amt, date: String(req.date || '').slice(0, 10), ref: String(req.ref || ''), by: a.staff.name, at: stamp_(), odoo: res.payment, status: 'Waiting for accounts' });
   put_('quotes', id, q, false, a);
