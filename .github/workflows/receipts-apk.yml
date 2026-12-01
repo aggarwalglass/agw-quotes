@@ -1,0 +1,79 @@
+name: Build Receipts APK
+# AGW Receipts (field collection receipts for Sunil / Sandeep). Screens live in web/receipts (GitHub Pages),
+# so screen changes reach the phones without reinstalling; the APK only wraps them with camera + location access.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['receipts-v*']
+permissions: { contents: write }
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Capacitor project
+        run: |
+          mkdir rc && cd rc
+          cat > package.json <<'JSON'
+          {"name":"agw-receipts","private":true,"version":"1.0.0",
+           "dependencies":{"@capacitor/android":"6.1.2","@capacitor/cli":"6.1.2","@capacitor/core":"6.1.2"}}
+          JSON
+          npm install
+          mkdir www && cp ../web/receipts/* www/
+          OWNER="${GITHUB_REPOSITORY%%/*}"; REPO="${GITHUB_REPOSITORY#*/}"
+          APP_URL="https://${OWNER,,}.github.io/${REPO}/receipts/"
+          cat > capacitor.config.json <<JSON
+          {"appId":"in.agwgroup.receipts","appName":"AGW Receipts","webDir":"www",
+           "server":{"url":"$APP_URL","androidScheme":"https"},
+           "android":{"allowMixedContent":false}}
+          JSON
+          npx cap add android
+          npx cap sync android
+      - name: Camera + location permissions, icon, signing
+        working-directory: rc
+        env: { KS_PASS: "${{ secrets.KEYSTORE_PASS || 'agw-build-key' }}" }
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          python3 - "$M" <<'PY'
+          import sys
+          p = sys.argv[1]; s = open(p).read()
+          add = ('    <uses-permission android:name="android.permission.CAMERA" />\n'
+                 '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n'
+                 '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n'
+                 '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n')
+          if 'android.permission.CAMERA' not in s:
+              s = s.replace('<application', add + '    <application', 1)
+          open(p, 'w').write(s)
+          PY
+          grep -n "permission" $M
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp www/icon-192.png android/app/src/main/res/mipmap-$d/ic_launcher.png
+            cp www/icon-192.png android/app/src/main/res/mipmap-$d/ic_launcher_round.png
+            rm -f android/app/src/main/res/mipmap-$d/ic_launcher_foreground.png
+          done
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          if [ -n "${{ secrets.KEYSTORE_B64 }}" ]; then echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > android/app/agw.keystore;
+          else keytool -genkeypair -keystore android/app/agw.keystore -alias agw -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Aggarwal Glass Works, O=AGW, L=Bathinda, C=IN"; fi
+          cat >> android/app/build.gradle <<'GRADLE'
+          android {
+            signingConfigs { agw { storeFile file('agw.keystore'); storePassword System.getenv('KS_PASS'); keyAlias 'agw'; keyPassword System.getenv('KS_PASS') } }
+            buildTypes { release { signingConfig signingConfigs.agw; minifyEnabled false } }
+          }
+          GRADLE
+      - name: Build
+        working-directory: rc/android
+        run: ./gradlew assembleRelease --no-daemon
+        env: { KS_PASS: "${{ secrets.KEYSTORE_PASS || 'agw-build-key' }}" }
+      - run: cp rc/android/app/build/outputs/apk/release/app-release.apk AGW-Receipts.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: AGW-Receipts-apk, path: AGW-Receipts.apk }
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('receipts-build-{0}', github.run_number) }}
+          name: AGW Receipts ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}
+          files: AGW-Receipts.apk
