@@ -258,20 +258,9 @@ try:
             if shot:
                 atts.append(ATT.create({'name': 'UPI screenshot %s.jpg' % r.x_name, 'datas': shot, 'mimetype': 'image/jpeg',
                                         'res_model': 'x_agw_fr_receipt', 'res_id': r.id}).id)
-            # draft payment for the accounts team
+            # no Odoo payment here: cash goes into the Cash book when accounts click "Received in office";
+            # cheque / UPI are matched by Kalra against the bank statement, using this receipt and its proof.
             pay_txt = ''
-            try:
-                jid = int(ICP.get_param('agw.fr.cash_journal_id' if mode == 'cash' else 'agw.fr.bank_journal_id') or (14 if mode == 'cash' else 6))
-                memo = 'Field receipt %s - %s%s collected by %s' % (r.x_name, MODES[mode],
-                                                                   (' no. ' + r.x_cheque_no) if r.x_cheque_no else ((' ref ' + r.x_utr) if r.x_utr else ''), u.name)
-                pay = SU['account.payment'].create({'payment_type': 'inbound', 'partner_type': 'customer',
-                                                    'partner_id': partner.commercial_partner_id.id, 'amount': amt,
-                                                    'date': (now + datetime.timedelta(hours=5, minutes=30)).date(),
-                                                    'journal_id': jid, 'memo': memo})
-                r.write({'x_payment_id': pay.id})
-                pay_txt = ' Draft payment %s created.' % (pay.name or ('#%s' % pay.id))
-            except Exception as pe:
-                pay_txt = ' Draft payment NOT created: %s' % pe
             lines = ['Receipt %s cut by %s on the receipt app.' % (r.x_name, u.name),
                      'Client: %s. Amount: %s by %s.' % (partner.display_name, inr(amt), MODES[mode])]
             if r.x_cheque_no:
