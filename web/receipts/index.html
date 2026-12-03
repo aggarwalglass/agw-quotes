@@ -27,7 +27,8 @@ button { font:inherit; border:0; border-radius:12px; padding:14px; width:100%; f
 .gold { background:var(--gold); color:#fff; }
 .ghost { background:#fff; color:var(--ink); border:1px solid #cfc9bd; }
 .row { display:flex; gap:8px; }
-.row > * { flex:1; }
+.row > * { flex:1; min-width:0; }
+input[type=date] { font-size:16px; padding:10px 8px; min-width:0; }
 .modes button { background:#fff; border:2px solid #cfc9bd; color:var(--ink); }
 .modes button.on { border-color:var(--ink); background:var(--ink); color:#fff; }
 .muted { color:var(--mut); font-size:14px; }
@@ -67,8 +68,8 @@ body { padding-bottom:64px; }
 .lg .r:nth-child(even) { background:#f6f4ef; }
 .lg .r .a { text-align:right; white-space:nowrap; }
 .slabs { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; font-size:12px; }
-.slabs div { background:#f6f4ef; border-radius:8px; padding:6px; text-align:center; }
-.slabs div b { display:block; font-size:13px; }
+.slabs div { background:#f6f4ef; border-radius:8px; padding:6px 2px; text-align:center; min-width:0; overflow:hidden; }
+.slabs div b { display:block; font-size:12px; white-space:nowrap; }
 .slabs div.hot { background:#fdecea; color:var(--bad); }
 .sum2 { display:grid; grid-template-columns:1fr 1fr; gap:4px 12px; font-size:14px; }
 .sum2 .v { text-align:right; }
@@ -329,6 +330,7 @@ function showTab(t) {
 function hideTabs() { $('#tabs').classList.add('hidden'); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => ({ rec: home, led: parties, age: ageingScreen })[b.dataset.t]());
 const LS = { q: '', sort: 'high', zero: false, aq: '', asort: 'old' };
+const r0 = v => inr(Math.round(v));
 const money = v => (v < 0 ? '<span class="cr">' + inr(-v) + ' Adv</span>' : '<b>' + inr(v) + '</b>');
 const ymd = d => d.toISOString().slice(0, 10);
 const dmy = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
@@ -377,7 +379,7 @@ async function ledger(party, from, to) {
     const a = j.ageing || {};
     let h = '<div class="sum2"><div>Opening balance</div><div class="v">' + inr(j.opening) + '</div><div>Debit (bills)</div><div class="v dr">' + inr(j.dr) + '</div>' +
       '<div>Credit (received)</div><div class="v cr">' + inr(j.cr) + '</div><div><b>Balance on ' + dmy(j.to) + '</b></div><div class="v"><b>' + inr(j.closing) + '</b></div></div>';
-    if (a.total > 0) h += '<h2 style="margin-top:14px">Ageing (today)</h2><div class="slabs">' + j.slabs.map((s, i) => '<div class="' + (i >= 4 && a.slabs[i] > 0 ? 'hot' : '') + '">' + s + ' days<b>' + (a.slabs[i] ? inr(a.slabs[i]) : '–') + '</b></div>').join('') + '</div>';
+    if (a.total > 0) h += '<h2 style="margin-top:14px">Ageing (today)</h2><div class="slabs">' + j.slabs.map((s, i) => '<div class="' + (i >= 4 && a.slabs[i] > 0 ? 'hot' : '') + '">' + s + ' days<b>' + (a.slabs[i] ? r0(a.slabs[i]) : '–') + '</b></div>').join('') + '</div>';
     h += '<div class="row" style="margin-top:14px"><button class="gold" id="wa">WhatsApp PDF</button><button class="ghost" id="dl">Download PDF</button></div>' +
       '<label style="display:flex;gap:8px;align-items:center;color:var(--mut)"><input type="checkbox" id="det" style="width:auto"> Detailed (with items)</label>' +
       '<div style="height:8px"></div><button class="ghost" id="mob">📞 Change mobile number</button>';
@@ -428,7 +430,7 @@ async function ageingScreen() {
     try {
       const j = await api('ageing', { q: LS.aq, sort: LS.asort });
       if (my !== seq) return;
-      let h = '<div class="slabs">' + j.slabs.map((s, i) => '<div class="' + (i >= 4 && j.totals[i] > 0 ? 'hot' : '') + '">' + s + ' days<b>' + inr(j.totals[i]) + '</b></div>').join('') + '</div><div style="height:6px"></div>';
+      let h = '<div class="slabs">' + j.slabs.map((s, i) => '<div class="' + (i >= 4 && j.totals[i] > 0 ? 'hot' : '') + '">' + s + ' days<b>' + r0(j.totals[i]) + '</b></div>').join('') + '</div><div style="height:6px"></div>';
       if (!j.parties.length) h += '<p class="muted">Nothing due.</p>';
       h += j.parties.map((c, i) => {
         const top = c.slabs.map((v, k) => v > 0 ? j.slabs[k] + ': ' + inr(v) : '').filter(Boolean).reverse().slice(0, 3).join(' · ');
