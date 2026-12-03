@@ -504,17 +504,46 @@ try:
         out = {'ok': True, 'url': url, 'name': fname, 'wa': wa.replace('+', ''), 'text': text}
 
     elif op == 'setmobile':
+        # 3 Dec 2026 (Lakshay): a MISSING number can be added straight away; changing or deleting an existing number
+        # only creates a request (x_agw_mob_req) that Vidhi or Kalra approve in Odoo (Accounting > Customers > Mobile Change Requests).
         dv = need_device()
         u = dv.x_user_id
         p = own_party(u, P.get('partner'))
         ph = clean_mobile(P.get('phone'))
         wa = clean_mobile(P.get('wa'))
-        old = (p.phone or '', p.x_wa_mobile or '')
-        if (ph, wa) != old:
-            p.write({'phone': ph or False, 'x_wa_mobile': wa or False})
-            p.message_post(body='Mobile changed by %s from the receipt app. Mobile: %s -> %s. WhatsApp: %s -> %s.' % (
-                u.name, old[0] or '(none)', ph or '(deleted)', old[1] or '(none)', wa or '(none)'), subtype_xmlid='mail.mt_note')
-        out = {'ok': True, 'phone': p.phone or '', 'wa_mobile': p.x_wa_mobile or ''}
+        old_ph = p.phone or ''
+        old_wa = p.x_wa_mobile or ''
+        add = {}
+        if ph and not old_ph:
+            add['phone'] = ph
+        if wa and not old_wa:
+            add['x_wa_mobile'] = wa
+        if add:
+            p.write(add)
+            p.message_post(body='Mobile added by %s from the receipt app: %s' % (u.name, ', '.join([x for x in [add.get('phone'), add.get('x_wa_mobile') and ('WhatsApp ' + add['x_wa_mobile'])] if x])), subtype_xmlid='mail.mt_note')
+        want_ph = ph if old_ph else (p.phone or '')
+        want_wa = wa if old_wa else (p.x_wa_mobile or '')
+        chg = (old_ph and digits(ph)[-10:] != digits(old_ph)[-10:]) or (old_wa and digits(wa)[-10:] != digits(old_wa)[-10:])
+        req_no = ''
+        if chg:
+            MR = SU['x_agw_mob_req']
+            vals = {'x_partner_id': p.id, 'x_user_id': u.id, 'x_old_phone': p.phone or '', 'x_new_phone': want_ph, 'x_old_wa': p.x_wa_mobile or '',
+                    'x_new_wa': want_wa, 'x_reason': (P.get('reason') or '').strip()[:200], 'x_state': 'pending'}
+            r = MR.search([('x_partner_id', '=', p.id), ('x_state', '=', 'pending')], limit=1)
+            if r:
+                r.write(vals)
+            else:
+                r = MR.create(vals)
+                r.write({'x_name': 'MOB/%05d' % r.id})
+                for aid in ids_param('agw.mobreq.approver_user_ids', '23,26,8'):
+                    if aid == 8:
+                        continue
+                    r.activity_schedule('mail.mail_activity_data_todo', summary='Check mobile change: %s' % p.name,
+                                        note='%s asks to change %s. Mobile: %s -> %s. WhatsApp: %s -> %s. Approve or Reject on the request.' % (
+                                            u.name, p.name, r.x_old_phone or '(none)', want_ph or '(delete)', r.x_old_wa or '(none)', want_wa or '(delete)'),
+                                        user_id=aid)
+            req_no = r.x_name or ''
+        out = {'ok': True, 'phone': p.phone or '', 'wa_mobile': p.x_wa_mobile or '', 'added': bool(add), 'request': req_no}
 
     else:
         out = {'ok': False, 'error': 'Unknown request'}

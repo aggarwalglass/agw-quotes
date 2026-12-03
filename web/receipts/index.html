@@ -382,7 +382,7 @@ async function ledger(party, from, to) {
     if (a.total > 0) h += '<h2 style="margin-top:14px">Ageing (today)</h2><div class="slabs">' + j.slabs.map((s, i) => '<div class="' + (i >= 4 && a.slabs[i] > 0 ? 'hot' : '') + '">' + s + ' days<b>' + (a.slabs[i] ? r0(a.slabs[i]) : '–') + '</b></div>').join('') + '</div>';
     h += '<div class="row" style="margin-top:14px"><button class="gold" id="wa">WhatsApp PDF</button><button class="ghost" id="dl">Download PDF</button></div>' +
       '<label style="display:flex;gap:8px;align-items:center;color:var(--mut)"><input type="checkbox" id="det" style="width:auto"> Detailed (with items)</label>' +
-      '<div style="height:8px"></div><button class="ghost" id="mob">📞 Change mobile number</button>';
+      '<div style="height:8px"></div><button class="ghost" id="mob">📞 Add / change mobile number</button>';
     h += '<h2 style="margin-top:14px">Entries</h2>' + (j.cut ? '<p class="muted">Showing the last 500 entries. Pick a shorter date range for older ones.</p>' : '') +
       '<div class="lg"><div class="r"><div>' + dmy(j.from) + ' · Opening balance</div><div class="a">' + inr(j.opening) + '</div></div>' +
       (j.lines.length ? j.lines.map(l => '<div class="r"><div><b>' + esc(l.date) + '</b> · ' + esc(l.type) + '<div class="muted">' + esc(l.no) + (l.text && l.text !== l.no ? ' · ' + esc(l.text) : '') + '</div></div>' +
@@ -406,13 +406,22 @@ function alertBox(msg) { const d = document.createElement('div'); d.className = 
 /* ---------- change / add / delete a party's mobile ---------- */
 function mobileEdit(party, back, msg) {
   app.innerHTML = '<div class="card"><h2>Mobile number</h2><div style="font-weight:700">' + esc(party.name) + '</div>' + errBox(msg) +
-    '<label>Mobile (empty = delete)</label><input id="ph" type="tel" inputmode="numeric" maxlength="16" value="' + esc(party.phone) + '">' +
-    '<label>WhatsApp number (empty = delete)</label><input id="wa" type="tel" inputmode="numeric" maxlength="16" value="' + esc(party.wa_mobile) + '">' +
+    '<p class="muted">A missing number is added straight away. Changing or deleting a number goes to the office (Vidhi / Kalra) for approval.</p>' +
+    '<label>Mobile</label><input id="ph" type="tel" inputmode="numeric" maxlength="16" value="' + esc(party.phone) + '">' +
+    '<label>WhatsApp number</label><input id="wa" type="tel" inputmode="numeric" maxlength="16" value="' + esc(party.wa_mobile) + '">' +
+    '<label>Reason for change (for the office)</label><input id="rs" maxlength="150" placeholder="e.g. client changed number">' +
     '<div style="height:12px"></div><button class="pri" id="sv">Save</button></div><button class="ghost" id="cn">Cancel</button>';
   $('#cn').onclick = back;
   $('#sv').onclick = async () => {
     $('#sv').disabled = true; $('#sv').innerHTML = '<span class="spin"></span>Saving';
-    try { const j = await api('setmobile', { partner: party.id, phone: $('#ph').value, wa: $('#wa').value }); party.phone = j.phone; party.wa_mobile = j.wa_mobile; back(); }
+    try {
+      const j = await api('setmobile', { partner: party.id, phone: $('#ph').value, wa: $('#wa').value, reason: $('#rs').value });
+      party.phone = j.phone; party.wa_mobile = j.wa_mobile;
+      let t = j.request ? 'Change sent to the office for approval (' + j.request + '). The number changes once Vidhi or Kalra approve it.' : (j.added ? 'Number added ✓' : 'Nothing changed.');
+      if (j.request && j.added) t = 'New number added ✓. ' + t;
+      app.innerHTML = '<div class="card"><div class="okbox">' + esc(t) + '</div><div style="height:12px"></div><button class="pri" id="ok">OK</button></div>';
+      $('#ok').onclick = back;
+    }
     catch (e) { mobileEdit(Object.assign({}, party, { phone: $('#ph').value, wa_mobile: $('#wa').value }), back, e.message); }
   };
 }
