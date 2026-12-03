@@ -433,7 +433,7 @@ async function bill(party, line, back) {
     const j = await api('bill', { move: line.mid });
     const b = j.bill;
     let h = '<div class="top-sum"><div><div class="muted">' + esc(b.type) + '</div><div style="font-weight:700;font-size:18px">' + esc(b.no) + '</div><div class="muted">' + esc(b.date) + ' · ' + esc(party.name) + '</div></div>' +
-      '<div class="bal"><div class="big" style="font-size:20px">' + inr(b.total) + '</div>' + (b.due > 0.5 ? '<span class="pill warn">Due ' + inr(b.due) + '</span>' : '<span class="pill ok">Paid</span>') + '</div></div>';
+      '<div class="bal"><div class="big" style="font-size:20px">' + inr(b.total) + '</div>' + (b.type === 'Credit Note' ? (b.due > 0.5 ? '<span class="pill">Not adjusted ' + inr(b.due) + '</span>' : '<span class="pill ok">Adjusted</span>') : (b.due > 0.5 ? '<span class="pill warn">Due ' + inr(b.due) + '</span>' : '<span class="pill ok">Paid</span>')) + '</div></div>';
     h += '<div class="lg" style="margin-top:10px">' + b.items.map(it => '<div class="r"><div>' + esc(it.name) + '<div class="muted">' + esc(it.qty) + ' × ' + inr(it.price) + (it.disc ? ' (−' + it.disc + '%)' : '') + '</div></div><div class="a">' + inr(it.total) + '</div></div>').join('') + '</div>';
     if (b.tax) h += '<div class="sum2" style="margin-top:8px"><div>Taxable</div><div class="v">' + inr(b.untaxed) + '</div><div>GST</div><div class="v">' + inr(b.tax) + '</div><div><b>Total</b></div><div class="v"><b>' + inr(b.total) + '</b></div></div>';
     h += '<div class="row" style="margin-top:14px"><button class="gold" id="wa">Send on WhatsApp</button><button class="ghost" id="op">Open PDF</button></div>';
