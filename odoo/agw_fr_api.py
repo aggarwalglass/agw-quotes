@@ -144,13 +144,18 @@ SLABS = ['0-15', '16-30', '31-45', '46-60', '61-90', '91-120', '120+']
 
 def own_parties(u, q=''):
     dom = [('active', '=', True), '|', ('agw_salesperson_ids', 'in', [u.id]), ('commercial_partner_id.agw_salesperson_ids', 'in', [u.id])]
-    ps = SU['res.partner'].search(dom).mapped('commercial_partner_id').filtered(lambda x: x.active)
-    if q:
-        ql = q.lower()
-        qd = digits(q)
-        ps = ps.filtered(lambda x: ql in (x.name or '').lower() or ql in (x.city or '').lower() or
-                         (len(qd) >= 4 and (qd[-10:] in digits(x.phone or '') or qd[-10:] in digits(x.x_wa_mobile or ''))))
-    return ps
+    ps = SU['res.partner'].search(dom).mapped('commercial_partner_id')
+    ql = (q or '').lower()
+    qd = digits(q)[-10:]
+    keep = []
+    for x in ps:
+        if not x.active:
+            continue
+        if ql and not (ql in (x.name or '').lower() or ql in (x.city or '').lower() or
+                       (len(qd) >= 4 and (qd in digits(x.phone or '') or qd in digits(x.x_wa_mobile or '')))):
+            continue
+        keep.append(x.id)
+    return SU['res.partner'].browse(keep)
 
 
 def own_party(u, pid):
@@ -188,7 +193,10 @@ def ageing(ps):
         net = round(sum([x.balance for x in ls]), 2)
         cred = p.x_party_group == 'creditor'
         total = -net if cred else net
-        bills = [x for x in ls if (x.credit if cred else x.debit) > 0]
+        bills = []
+        for x in ls:
+            if (x.credit if cred else x.debit) > 0:
+                bills.append(x)
         b = [0.0] * 7
         rem = total
         oldest = 0
