@@ -562,9 +562,18 @@ try:
         if not mv or mv.move_type not in ('out_invoice', 'out_refund') or mv.state != 'posted':
             raise UserError('Bill not found.')
         p = own_party(u, mv.commercial_partner_id.id)
-        mv._portal_ensure_token()
+        # same "Invoice PDF" (report 255) that the WhatsApp bill template sends; one copy per bill, reused next time
+        fname = '%s.pdf' % (mv.name or 'Bill').replace('/', '_')
+        att = ATT.search([('res_model', '=', 'account.move'), ('res_id', '=', mv.id), ('name', '=', 'App - ' + fname)], limit=1)
+        if att and att.create_date < mv.write_date:
+            att.unlink()
+            att = ATT
+        if not att:
+            pdf = SU['ir.actions.report']._render_qweb_pdf('account.report_invoice_with_payments', [mv.id])[0]
+            att = ATT.create({'name': 'App - ' + fname, 'raw': pdf, 'mimetype': 'application/pdf', 'res_model': 'account.move', 'res_id': mv.id})
         base_url = ICP.get_param('web.base.url').rstrip('/')
-        url = '%s/my/invoices/%s?access_token=%s&report_type=pdf&download=true' % (base_url, mv.id, mv.access_token)
+        tok = att.access_token or att.generate_access_token()[0]
+        url = '%s/web/content/%s?access_token=%s&download=true' % (base_url, att.id, tok)
         items = []
         for il in mv.invoice_line_ids:
             if il.display_type != 'product':
