@@ -54,10 +54,29 @@ button { font:inherit; border:0; border-radius:12px; padding:14px; width:100%; f
 .spin { display:inline-block; width:18px; height:18px; border:3px solid #ddd; border-top-color:var(--gold); border-radius:50%; animation:s 1s linear infinite; vertical-align:middle; margin-right:8px; }
 @keyframes s { to { transform:rotate(360deg); } }
 .top-sum { display:flex; justify-content:space-between; align-items:center; }
+.tabs { position:fixed; left:0; right:0; bottom:0; background:#111; display:flex; z-index:6; padding-bottom:env(safe-area-inset-bottom); }
+.tabs button { background:none; color:#bdbdbd; border-radius:0; padding:12px 4px; font-size:15px; }
+.tabs button.on { color:#fff; box-shadow:inset 0 3px 0 var(--gold); }
+body { padding-bottom:64px; }
+.seg { display:flex; gap:6px; margin:8px 0; }
+.seg button { padding:8px 6px; font-size:14px; background:#fff; border:1px solid #cfc9bd; color:var(--ink); border-radius:20px; }
+.seg button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+.dr { color:var(--bad); } .cr { color:var(--ok); }
+.lg { font-size:14px; }
+.lg .r { display:flex; justify-content:space-between; gap:8px; padding:8px 2px; border-bottom:1px solid var(--line); }
+.lg .r:nth-child(even) { background:#f6f4ef; }
+.lg .r .a { text-align:right; white-space:nowrap; }
+.slabs { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; font-size:12px; }
+.slabs div { background:#f6f4ef; border-radius:8px; padding:6px; text-align:center; }
+.slabs div b { display:block; font-size:13px; }
+.slabs div.hot { background:#fdecea; color:var(--bad); }
+.sum2 { display:grid; grid-template-columns:1fr 1fr; gap:4px 12px; font-size:14px; }
+.sum2 .v { text-align:right; }
 </style>
 </head>
 <body>
-<header><img src="logo.png" alt=""><div class="t">Receipts</div><div class="who" id="who"></div></header>
+<header><img src="logo.png" alt=""><div class="t" id="ttl">Receipts</div><div class="who" id="who"></div></header>
+<nav class="tabs hidden" id="tabs"><button data-t="rec">Receipts</button><button data-t="led">Ledger</button><button data-t="age">Ageing</button></nav>
 <main id="app"><div class="card"><span class="spin"></span>Loading…</div></main>
 <script>
 "use strict";
@@ -134,6 +153,7 @@ async function start() {
 
 /* ---------- home: what I am holding + my receipts ---------- */
 async function home() {
+  showTab('rec');
   app.innerHTML = '<div class="card"><button class="gold" id="new">+ New receipt / नई रसीद</button></div><div id="mine" class="card"><span class="spin"></span>Loading your receipts…</div>';
   $('#new').onclick = () => { S.client = null; S.mode = 'cash'; S.amount = ''; S.photo = ''; S.shot = ''; S.key = rnd(32); getGeo(); pickClient(); };
   try {
@@ -159,6 +179,7 @@ function getGeo() {
 
 /* ---------- step 1: pick the client (own clients only) ---------- */
 function pickClient() {
+  hideTabs();
   app.innerHTML = '<div class="card"><h2>1. Client</h2><input id="q" placeholder="Search name, city or mobile" autocomplete="off"><div id="res" style="margin-top:6px"></div></div>' +
     '<button class="ghost" id="back">Cancel</button>';
   $('#back').onclick = home;
@@ -295,6 +316,130 @@ function done(r) {
     '<p class="muted">WhatsApp to client: ' + esc(r.wa || '-') + '</p>' + (r.state === 'with_collector' ? '<p><b>Give this ' + esc(r.mode.toLowerCase()) + ' to the office today.</b></p>' : '') +
     '<button class="pri" id="home">Done</button></div>';
   $('#home').onclick = home;
+}
+
+
+/* ---------- tabs ---------- */
+function showTab(t) {
+  const n = $('#tabs'); n.classList.remove('hidden');
+  n.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('#ttl').textContent = { rec: 'Receipts', led: 'Ledger', age: 'Ageing' }[t];
+  window.scrollTo(0, 0);
+}
+function hideTabs() { $('#tabs').classList.add('hidden'); }
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => ({ rec: home, led: parties, age: ageingScreen })[b.dataset.t]());
+const LS = { q: '', sort: 'high', zero: false, aq: '', asort: 'old' };
+const money = v => (v < 0 ? '<span class="cr">' + inr(-v) + ' Adv</span>' : '<b>' + inr(v) + '</b>');
+const ymd = d => d.toISOString().slice(0, 10);
+const dmy = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
+
+/* ---------- Ledger: my parties ---------- */
+async function parties() {
+  showTab('led');
+  app.innerHTML = '<div class="card"><input id="q" placeholder="Search party, city or mobile" value="' + esc(LS.q) + '" autocomplete="off">' +
+    '<div class="seg" id="srt"><button data-s="high">Highest due</button><button data-s="low">Advances</button><button data-s="az">A–Z</button></div>' +
+    '<label style="display:flex;gap:8px;align-items:center;margin:4px 0 0;color:var(--mut)"><input type="checkbox" id="zero" style="width:auto"' + (LS.zero ? ' checked' : '') + '> Show zero-balance parties</label>' +
+    '</div><div id="res" class="card"><span class="spin"></span>Loading your parties…</div>';
+  app.querySelectorAll('#srt button').forEach(b => { b.classList.toggle('on', b.dataset.s === LS.sort); b.onclick = () => { LS.sort = b.dataset.s; parties(); }; });
+  $('#zero').onchange = () => { LS.zero = $('#zero').checked; parties(); };
+  let timer = 0, seq = 0;
+  const run = async () => {
+    const my = ++seq;
+    try {
+      const j = await api('parties', { q: LS.q, sort: LS.sort, zero: LS.zero ? 1 : 0 });
+      if (my !== seq) return;
+      S.me = j.me; setWho();
+      let h = '<div class="top-sum"><div><div class="muted">Total due (' + j.n + ' parties)</div><div class="big">' + inr(j.due) + '</div></div>' +
+        (j.adv ? '<div class="bal"><span class="muted">Advances</span><br><span class="cr">' + inr(j.adv) + '</span></div>' : '') + '</div>';
+      if (!j.parties.length) h += '<p class="muted">No party found.</p>';
+      h += j.parties.map((c, i) => '<div class="cl" data-i="' + i + '"><div><b>' + esc(c.name) + '</b><div class="muted">' + esc(c.city) + (c.phone ? ' · ' + esc(c.phone) : '') + '</div></div><div class="bal">' + money(c.balance) + '</div></div>').join('');
+      $('#res').innerHTML = h;
+      $('#res').querySelectorAll('.cl').forEach(el => el.onclick = () => ledger(j.parties[+el.dataset.i]));
+    } catch (e) { if (my === seq) $('#res').innerHTML = errBox(e.message) + '<button class="ghost" id="re">Try again</button>', $('#re') && ($('#re').onclick = parties); }
+  };
+  $('#q').oninput = () => { LS.q = $('#q').value.trim(); clearTimeout(timer); timer = setTimeout(run, 350); };
+  run();
+}
+
+/* ---------- Ledger: one party, by dates ---------- */
+async function ledger(party, from, to) {
+  hideTabs(); $('#ttl').textContent = 'Ledger'; window.scrollTo(0, 0);
+  const t = new Date(), fy = new Date(t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1, 3, 1);
+  from = from || ymd(new Date(fy.getTime() - fy.getTimezoneOffset() * 60000)); to = to || ymd(new Date(t.getTime() - t.getTimezoneOffset() * 60000));
+  app.innerHTML = '<button class="ghost" id="back">← My parties</button><div style="height:10px"></div>' +
+    '<div class="card"><div style="font-weight:700;font-size:18px">' + esc(party.name) + '</div><div class="muted" id="pmob">' + esc(party.city) + (party.phone ? ' · ' + esc(party.phone) : '') + '</div>' +
+    '<div class="row" style="margin-top:8px"><div><label>From</label><input id="f" type="date" value="' + from + '"></div><div><label>To</label><input id="t" type="date" value="' + to + '"></div></div>' +
+    '<div style="height:8px"></div><button class="pri" id="go">Show</button></div><div id="body" class="card"><span class="spin"></span>Loading ledger…</div>';
+  $('#back').onclick = parties;
+  $('#go').onclick = () => ledger(party, $('#f').value, $('#t').value);
+  try {
+    const j = await api('ledger', { partner: party.id, from, to });
+    const a = j.ageing || {};
+    let h = '<div class="sum2"><div>Opening balance</div><div class="v">' + inr(j.opening) + '</div><div>Debit (bills)</div><div class="v dr">' + inr(j.dr) + '</div>' +
+      '<div>Credit (received)</div><div class="v cr">' + inr(j.cr) + '</div><div><b>Balance on ' + dmy(j.to) + '</b></div><div class="v"><b>' + inr(j.closing) + '</b></div></div>';
+    if (a.total > 0) h += '<h2 style="margin-top:14px">Ageing (today)</h2><div class="slabs">' + j.slabs.map((s, i) => '<div class="' + (i >= 4 && a.slabs[i] > 0 ? 'hot' : '') + '">' + s + ' days<b>' + (a.slabs[i] ? inr(a.slabs[i]) : '–') + '</b></div>').join('') + '</div>';
+    h += '<div class="row" style="margin-top:14px"><button class="gold" id="wa">WhatsApp PDF</button><button class="ghost" id="dl">Download PDF</button></div>' +
+      '<label style="display:flex;gap:8px;align-items:center;color:var(--mut)"><input type="checkbox" id="det" style="width:auto"> Detailed (with items)</label>' +
+      '<div style="height:8px"></div><button class="ghost" id="mob">📞 Change mobile number</button>';
+    h += '<h2 style="margin-top:14px">Entries</h2>' + (j.cut ? '<p class="muted">Showing the last 500 entries. Pick a shorter date range for older ones.</p>' : '') +
+      '<div class="lg"><div class="r"><div>' + dmy(j.from) + ' · Opening balance</div><div class="a">' + inr(j.opening) + '</div></div>' +
+      (j.lines.length ? j.lines.map(l => '<div class="r"><div><b>' + esc(l.date) + '</b> · ' + esc(l.type) + '<div class="muted">' + esc(l.no) + (l.text && l.text !== l.no ? ' · ' + esc(l.text) : '') + '</div></div>' +
+        '<div class="a">' + (l.dr ? '<span class="dr">' + inr(l.dr) + ' Dr</span>' : '<span class="cr">' + inr(l.cr) + ' Cr</span>') + '<div class="muted">Bal ' + inr(l.run) + '</div></div></div>').join('') : '<div class="r muted">No entries in these dates.</div>') + '</div>';
+    $('#body').innerHTML = h;
+    const pdf = async (share, btn) => {
+      const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Making PDF…';
+      try {
+        const p = await api('pdf', { partner: party.id, from: j.from, to: j.to, detailed: $('#det').checked ? 1 : 0, share: share ? 1 : 0 });
+        location.href = share ? 'https://wa.me/' + (p.wa || '') + '?text=' + encodeURIComponent(p.text) : p.url;
+      } catch (e) { alertBox(e.message); }
+      btn.disabled = false; btn.innerHTML = old;
+    };
+    $('#wa').onclick = () => pdf(true, $('#wa'));
+    $('#dl').onclick = () => pdf(false, $('#dl'));
+    $('#mob').onclick = () => mobileEdit(party, () => ledger(party, from, to));
+  } catch (e) { $('#body').innerHTML = errBox(e.message); }
+}
+function alertBox(msg) { const d = document.createElement('div'); d.className = 'err'; d.textContent = msg; $('#body').prepend(d); setTimeout(() => d.remove(), 6000); }
+
+/* ---------- change / add / delete a party's mobile ---------- */
+function mobileEdit(party, back, msg) {
+  app.innerHTML = '<div class="card"><h2>Mobile number</h2><div style="font-weight:700">' + esc(party.name) + '</div>' + errBox(msg) +
+    '<label>Mobile (empty = delete)</label><input id="ph" type="tel" inputmode="numeric" maxlength="16" value="' + esc(party.phone) + '">' +
+    '<label>WhatsApp number (empty = delete)</label><input id="wa" type="tel" inputmode="numeric" maxlength="16" value="' + esc(party.wa_mobile) + '">' +
+    '<div style="height:12px"></div><button class="pri" id="sv">Save</button></div><button class="ghost" id="cn">Cancel</button>';
+  $('#cn').onclick = back;
+  $('#sv').onclick = async () => {
+    $('#sv').disabled = true; $('#sv').innerHTML = '<span class="spin"></span>Saving';
+    try { const j = await api('setmobile', { partner: party.id, phone: $('#ph').value, wa: $('#wa').value }); party.phone = j.phone; party.wa_mobile = j.wa_mobile; back(); }
+    catch (e) { mobileEdit(Object.assign({}, party, { phone: $('#ph').value, wa_mobile: $('#wa').value }), back, e.message); }
+  };
+}
+
+/* ---------- Ageing: my parties, oldest money first ---------- */
+async function ageingScreen() {
+  showTab('age');
+  app.innerHTML = '<div class="card"><input id="q" placeholder="Search party or city" value="' + esc(LS.aq) + '" autocomplete="off">' +
+    '<div class="seg" id="srt"><button data-s="old">Oldest money</button><button data-s="high">Highest</button><button data-s="az">A–Z</button></div></div>' +
+    '<div id="res" class="card"><span class="spin"></span>Working out ageing…</div>';
+  app.querySelectorAll('#srt button').forEach(b => { b.classList.toggle('on', b.dataset.s === LS.asort); b.onclick = () => { LS.asort = b.dataset.s; ageingScreen(); }; });
+  let timer = 0, seq = 0;
+  const run = async () => {
+    const my = ++seq;
+    try {
+      const j = await api('ageing', { q: LS.aq, sort: LS.asort });
+      if (my !== seq) return;
+      let h = '<div class="slabs">' + j.slabs.map((s, i) => '<div class="' + (i >= 4 && j.totals[i] > 0 ? 'hot' : '') + '">' + s + ' days<b>' + inr(j.totals[i]) + '</b></div>').join('') + '</div><div style="height:6px"></div>';
+      if (!j.parties.length) h += '<p class="muted">Nothing due.</p>';
+      h += j.parties.map((c, i) => {
+        const top = c.slabs.map((v, k) => v > 0 ? j.slabs[k] + ': ' + inr(v) : '').filter(Boolean).reverse().slice(0, 3).join(' · ');
+        return '<div class="cl" data-i="' + i + '"><div><b>' + esc(c.name) + '</b><div class="muted">' + esc(c.city) + (c.balance > 0 ? ' · oldest ' + c.oldest + ' days' : '') + '</div><div class="muted" style="font-size:12px">' + esc(top) + '</div></div><div class="bal">' + money(c.balance) + '</div></div>';
+      }).join('');
+      $('#res').innerHTML = h;
+      $('#res').querySelectorAll('.cl').forEach(el => el.onclick = () => ledger(j.parties[+el.dataset.i]));
+    } catch (e) { if (my === seq) $('#res').innerHTML = errBox(e.message); }
+  };
+  $('#q').oninput = () => { LS.aq = $('#q').value.trim(); clearTimeout(timer); timer = setTimeout(run, 350); };
+  run();
 }
 
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); }
