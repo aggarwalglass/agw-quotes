@@ -351,12 +351,13 @@ async function parties() {
       const j = await api('parties', { q: LS.q, sort: LS.sort, zero: LS.zero ? 1 : 0 });
       if (my !== seq) return;
       S.me = j.me; setWho();
-      let h = '<div class="top-sum"><div><div class="muted">Total due (' + j.n + ' parties)</div><div class="big">' + inr(j.due) + '</div></div>' +
+      let h = (j.wafix ? '<div class="err" id="wafix" style="background:#fff6e6;color:#7a5410;cursor:pointer">⚠ <b>' + j.wafix + ' client' + (j.wafix > 1 ? 's' : '') + '</b> without a working WhatsApp number — tap to add</div>' : '') + '<div class="top-sum"><div><div class="muted">Total due (' + j.n + ' parties)</div><div class="big">' + inr(j.due) + '</div></div>' +
         (j.adv ? '<div class="bal"><span class="muted">Advances</span><br><span class="cr">' + inr(j.adv) + '</span></div>' : '') + '</div>';
       if (!j.parties.length) h += '<p class="muted">No party found.</p>';
       h += j.parties.map((c, i) => '<div class="cl" data-i="' + i + '"><div><b>' + esc(c.name) + '</b><div class="muted">' + esc(c.city) + (c.phone ? ' · ' + esc(c.phone) : '') + '</div></div><div class="bal">' + money(c.balance) + '</div></div>').join('');
       $('#res').innerHTML = h;
       $('#res').querySelectorAll('.cl').forEach(el => el.onclick = () => ledger(j.parties[+el.dataset.i]));
+      if ($('#wafix')) $('#wafix').onclick = fixWa;
     } catch (e) { if (my === seq) $('#res').innerHTML = errBox(e.message) + '<button class="ghost" id="re">Try again</button>', $('#re') && ($('#re').onclick = parties); }
   };
   $('#q').oninput = () => { LS.q = $('#q').value.trim(); clearTimeout(timer); timer = setTimeout(run, 350); };
@@ -405,25 +406,41 @@ function alertBox(msg) { const d = document.createElement('div'); d.className = 
 
 /* ---------- change / add / delete a party's mobile ---------- */
 function mobileEdit(party, back, msg) {
-  app.innerHTML = '<div class="card"><h2>Mobile number</h2><div style="font-weight:700">' + esc(party.name) + '</div>' + errBox(msg) +
-    '<p class="muted">A missing number is added straight away. Changing or deleting a number goes to the office (Vidhi / Kalra) for approval.</p>' +
-    '<label>Mobile</label><input id="ph" type="tel" inputmode="numeric" maxlength="16" value="' + esc(party.phone) + '">' +
-    '<label>WhatsApp number</label><input id="wa" type="tel" inputmode="numeric" maxlength="16" value="' + esc(party.wa_mobile) + '">' +
-    '<label>Reason for change (for the office)</label><input id="rs" maxlength="150" placeholder="e.g. client changed number">' +
+  app.innerHTML = '<div class="card"><h2>Mobile number</h2><div style="font-weight:700">' + esc(party.name) + '</div>' +
+    (party.problem ? '<div class="err" style="background:#fff6e6;color:#7a5410">' + esc(party.problem) + '</div>' : '') + errBox(msg) +
+    '<p class="muted">The bill and receipt WhatsApps go to this number. If the client has no number, it is added straight away. Changing or deleting a number goes to the office (Kalra / Vidhi) for approval.</p>' +
+    '<label>Client mobile (WhatsApp)</label><input id="ph" type="tel" inputmode="numeric" maxlength="16" value="' + esc(party.phone) + '" placeholder="98xxxxxxxx">' +
+    (party.phone ? '<label>Reason for change (for the office)</label><input id="rs" maxlength="150" placeholder="e.g. client changed number">' : '') +
     '<div style="height:12px"></div><button class="pri" id="sv">Save</button></div><button class="ghost" id="cn">Cancel</button>';
   $('#cn').onclick = back;
   $('#sv').onclick = async () => {
     $('#sv').disabled = true; $('#sv').innerHTML = '<span class="spin"></span>Saving';
     try {
-      const j = await api('setmobile', { partner: party.id, phone: $('#ph').value, wa: $('#wa').value, reason: $('#rs').value });
+      const j = await api('setmobile', { partner: party.id, phone: $('#ph').value, reason: ($('#rs') || {}).value || '' });
       party.phone = j.phone; party.wa_mobile = j.wa_mobile;
-      let t = j.request ? 'Change sent to the office for approval (' + j.request + '). The number changes once Vidhi or Kalra approve it.' : (j.added ? 'Number added ✓' : 'Nothing changed.');
-      if (j.request && j.added) t = 'New number added ✓. ' + t;
+      const t = j.request ? 'Change sent to the office for approval (' + j.request + '). The number changes once Kalra or Vidhi approve it.' :
+        (j.added ? (j.wa_mobile ? 'Number added ✓ Bills and receipts will now go on WhatsApp.' : 'Number added, but it does not look like a valid mobile for WhatsApp.') : 'Nothing changed.');
       app.innerHTML = '<div class="card"><div class="okbox">' + esc(t) + '</div><div style="height:12px"></div><button class="pri" id="ok">OK</button></div>';
       $('#ok').onclick = back;
     }
-    catch (e) { mobileEdit(Object.assign({}, party, { phone: $('#ph').value, wa_mobile: $('#wa').value }), back, e.message); }
+    catch (e) { mobileEdit(Object.assign({}, party, { phone: $('#ph').value }), back, e.message); }
   };
+}
+
+/* ---------- clients whose bills could not go on WhatsApp ---------- */
+async function fixWa() {
+  hideTabs(); $('#ttl').textContent = 'WhatsApp numbers'; window.scrollTo(0, 0);
+  app.innerHTML = '<button class="ghost" id="back">← My parties</button><div style="height:10px"></div><div id="res" class="card"><span class="spin"></span>Loading…</div>';
+  $('#back').onclick = parties;
+  try {
+    const j = await api('fixwa');
+    let h = '<h2>Clients without a working WhatsApp number</h2><p class="muted">Their bills could not be sent on WhatsApp. Get the right number from the client and add it here.</p>';
+    if (!j.parties.length) h += '<div class="okbox">All your clients have a WhatsApp number ✓</div>';
+    h += j.parties.map((c, i) => '<div class="cl" data-i="' + i + '"><div><b>' + esc(c.name) + '</b><div class="muted">' + esc(c.city) + (c.phone ? ' · ' + esc(c.phone) : ' · no number') + '</div>' +
+      '<div class="muted" style="font-size:12px;color:#b3261e">' + esc(c.problem) + '</div></div><div class="bal">›</div></div>').join('');
+    $('#res').innerHTML = h;
+    $('#res').querySelectorAll('.cl').forEach(el => el.onclick = () => mobileEdit(j.parties[+el.dataset.i], fixWa));
+  } catch (e) { $('#res').innerHTML = errBox(e.message); }
 }
 
 /* ---------- Ageing: my parties, oldest money first ---------- */

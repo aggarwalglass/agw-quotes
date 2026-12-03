@@ -219,6 +219,18 @@ def ageing(ps):
     return res
 
 
+
+def wa_fixed(p, who):
+    # number now usable on WhatsApp -> clear the problem flag and close the "Fix WhatsApp number" To-Dos on that party's bills
+    if not p.x_wa_mobile:
+        return
+    if p.x_wa_problem:
+        p.write({'x_wa_problem': False})
+    acts = SU['mail.activity'].search([('res_model', '=', 'account.move'), ('summary', '=', 'Fix WhatsApp number: %s' % p.name)])
+    if acts:
+        acts.action_feedback(feedback='Number %s added by %s from the receipt app.' % (p.x_wa_mobile, who))
+
+
 def ser_party(p, bal):
     return {'id': p.id, 'name': p.name or '', 'city': p.city or '', 'phone': p.phone or '', 'wa_mobile': p.x_wa_mobile or '',
             'balance': round(bal, 2)}
@@ -427,7 +439,8 @@ try:
             rows.sort(key=lambda r: -r['balance'])
         due = sum([r['balance'] for r in rows if r['balance'] > 0])
         adv = sum([-r['balance'] for r in rows if r['balance'] < 0])
-        out = {'ok': True, 'parties': rows[:400], 'n': len(rows), 'due': round(due, 2), 'adv': round(adv, 2), 'me': dv.x_user_id.name}
+        wafix = len([1 for p in ps if p.x_wa_problem])
+        out = {'ok': True, 'parties': rows[:400], 'n': len(rows), 'wafix': wafix, 'due': round(due, 2), 'adv': round(adv, 2), 'me': dv.x_user_id.name}
 
     elif op == 'ageing':
         dv = need_device()
@@ -506,29 +519,23 @@ try:
     elif op == 'setmobile':
         # 3 Dec 2026 (Lakshay): a MISSING number can be added straight away; changing or deleting an existing number
         # only creates a request (x_agw_mob_req) that Vidhi or Kalra approve in Odoo (Accounting > Customers > Mobile Change Requests).
+        # Odoo works out the WhatsApp number (x_wa_mobile) from the mobile, so the app has one field.
         dv = need_device()
         u = dv.x_user_id
         p = own_party(u, P.get('partner'))
         ph = clean_mobile(P.get('phone'))
-        wa = clean_mobile(P.get('wa'))
         old_ph = p.phone or ''
-        old_wa = p.x_wa_mobile or ''
-        add = {}
-        if ph and not old_ph:
-            add['phone'] = ph
-        if wa and not old_wa:
-            add['x_wa_mobile'] = wa
-        if add:
-            p.write(add)
-            p.message_post(body='Mobile added by %s from the receipt app: %s' % (u.name, ', '.join([x for x in [add.get('phone'), add.get('x_wa_mobile') and ('WhatsApp ' + add['x_wa_mobile'])] if x])), subtype_xmlid='mail.mt_note')
-        want_ph = ph if old_ph else (p.phone or '')
-        want_wa = wa if old_wa else (p.x_wa_mobile or '')
-        chg = (old_ph and digits(ph)[-10:] != digits(old_ph)[-10:]) or (old_wa and digits(wa)[-10:] != digits(old_wa)[-10:])
+        added = False
         req_no = ''
-        if chg:
+        if ph and not old_ph:
+            p.write({'phone': ph})
+            p.message_post(body='Mobile %s added by %s from the receipt app.' % (ph, u.name), subtype_xmlid='mail.mt_note')
+            wa_fixed(p, u.name)
+            added = True
+        elif old_ph and digits(ph)[-10:] != digits(old_ph)[-10:]:
             MR = SU['x_agw_mob_req']
-            vals = {'x_partner_id': p.id, 'x_user_id': u.id, 'x_old_phone': p.phone or '', 'x_new_phone': want_ph, 'x_old_wa': p.x_wa_mobile or '',
-                    'x_new_wa': want_wa, 'x_reason': (P.get('reason') or '').strip()[:200], 'x_state': 'pending'}
+            vals = {'x_partner_id': p.id, 'x_user_id': u.id, 'x_old_phone': old_ph, 'x_new_phone': ph, 'x_old_wa': p.x_wa_mobile or '',
+                    'x_new_wa': '', 'x_reason': (P.get('reason') or '').strip()[:200], 'x_state': 'pending'}
             r = MR.search([('x_partner_id', '=', p.id), ('x_state', '=', 'pending')], limit=1)
             if r:
                 r.write(vals)
@@ -539,11 +546,24 @@ try:
                     if aid == 8:
                         continue
                     r.activity_schedule('mail.mail_activity_data_todo', summary='Check mobile change: %s' % p.name,
-                                        note='%s asks to change %s. Mobile: %s -> %s. WhatsApp: %s -> %s. Approve or Reject on the request.' % (
-                                            u.name, p.name, r.x_old_phone or '(none)', want_ph or '(delete)', r.x_old_wa or '(none)', want_wa or '(delete)'),
+                                        note='%s asks to change the mobile of %s: %s -> %s. Reason: %s. Approve or Reject on the request.' % (
+                                            u.name, p.name, old_ph, ph or '(delete)', r.x_reason or '-'),
                                         user_id=aid)
             req_no = r.x_name or ''
-        out = {'ok': True, 'phone': p.phone or '', 'wa_mobile': p.x_wa_mobile or '', 'added': bool(add), 'request': req_no}
+        out = {'ok': True, 'phone': p.phone or '', 'wa_mobile': p.x_wa_mobile or '', 'added': added, 'request': req_no}
+
+    elif op == 'fixwa':
+        # own parties whose bills could not go on WhatsApp (flag x_wa_problem set by actions 2008 / 2013)
+        dv = need_device()
+        ps = own_parties(dv.x_user_id)
+        rows = []
+        for p in ps:
+            if p.x_wa_problem:
+                r = ser_party(p, 0.0)
+                r['problem'] = p.x_wa_problem
+                rows.append(r)
+        rows.sort(key=lambda r: r['name'].lower())
+        out = {'ok': True, 'parties': rows}
 
     else:
         out = {'ok': False, 'error': 'Unknown request'}
