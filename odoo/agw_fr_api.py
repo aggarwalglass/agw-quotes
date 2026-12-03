@@ -527,9 +527,10 @@ try:
         old_ph = p.phone or ''
         added = False
         req_no = ''
-        if ph and not old_ph:
+        if ph and (not old_ph or not p.x_wa_mobile):
+            # missing, or a junk number that is not a mobile (e.g. "551") -> counts as adding; the old text stays in the chatter note
             p.write({'phone': ph})
-            p.message_post(body='Mobile %s added by %s from the receipt app.' % (ph, u.name), subtype_xmlid='mail.mt_note')
+            p.message_post(body='Mobile %s added by %s from the receipt app%s.' % (ph, u.name, (' (old entry "%s" was not a valid mobile)' % old_ph) if old_ph else ''), subtype_xmlid='mail.mt_note')
             wa_fixed(p, u.name)
             added = True
         elif old_ph and digits(ph)[-10:] != digits(old_ph)[-10:]:
