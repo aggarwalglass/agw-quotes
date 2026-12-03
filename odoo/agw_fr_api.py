@@ -4,6 +4,8 @@
 # Cash/cheque: client signs on the phone + front-camera photo + GPS. UPI: client's payment screenshot.
 # Each receipt: x_agw_fr_receipt (FR/<year>/0001) + DRAFT customer payment; WhatsApp receipt to the client; alert to
 # Lakshay, Kalra, Vidhi (ICP agw.fr.alert_partner_ids). Cash/cheque stay "With collector" until accounts click "Received in office".
+# 3 Dec 2026: also the Ledger (own parties only: balances, ageing, statement by date, PDF, WhatsApp share, mobile edit),
+# so Sunil and Sandeep no longer need Odoo users (their users are archived; the user records stay for links).
 # GET only (Odoo refuses outside POST); signature / photo / screenshot come in pieces (op chunk).
 P = request.params
 op = (P.get('op') or '').strip()
@@ -129,6 +131,115 @@ def need_device():
     if not dv.x_last_seen or (now - dv.x_last_seen).total_seconds() > 300:
         dv.write({'x_last_seen': now})
     return dv
+
+
+
+# ---------- Ledger (added 3 Dec 2026): Sunil / Sandeep see ONLY their own parties' ledgers here, so they need no Odoo login ----------
+LTYPES = ['asset_receivable', 'liability_payable']
+LABELS = {'out_invoice': 'Invoice', 'out_refund': 'Credit Note', 'in_invoice': 'Bill', 'in_refund': 'Debit Note',
+          'out_receipt': 'Sales Receipt', 'in_receipt': 'Purchase Receipt'}
+EDGES = [15, 30, 45, 60, 90, 120]
+SLABS = ['0-15', '16-30', '31-45', '46-60', '61-90', '91-120', '120+']
+
+
+def own_parties(u, q=''):
+    dom = [('active', '=', True), '|', ('agw_salesperson_ids', 'in', [u.id]), ('commercial_partner_id.agw_salesperson_ids', 'in', [u.id])]
+    ps = SU['res.partner'].search(dom).mapped('commercial_partner_id').filtered(lambda x: x.active)
+    if q:
+        ql = q.lower()
+        qd = digits(q)
+        ps = ps.filtered(lambda x: ql in (x.name or '').lower() or ql in (x.city or '').lower() or
+                         (len(qd) >= 4 and (qd[-10:] in digits(x.phone or '') or qd[-10:] in digits(x.x_wa_mobile or ''))))
+    return ps
+
+
+def own_party(u, pid):
+    p = SU['res.partner'].browse(int(pid or 0)).exists()
+    p = p.commercial_partner_id if p else p
+    if not p or not (u.id in p.agw_salesperson_ids.ids or p in own_parties(u)):
+        raise UserError('This party is not in your list.')
+    return p
+
+
+def aml_dom(pids):
+    return [('partner_id', 'child_of', pids), ('parent_state', '=', 'posted'), ('account_id.account_type', 'in', LTYPES)]
+
+
+def balances(ps):
+    out_b = dict([(p.id, 0.0) for p in ps])
+    if not ps:
+        return out_b
+    for partner, bal in SU['account.move.line']._read_group(aml_dom(ps.ids), ['partner_id'], ['balance:sum']):
+        cid = partner.commercial_partner_id.id
+        if cid in out_b:
+            out_b[cid] += bal or 0.0
+    return out_b
+
+
+def ageing(ps):
+    # Tally-style FIFO from bill date, same as Odoo "Refresh Ageing": net balance spread over the newest bills
+    today = datetime.date.today()
+    by = {}
+    for l in SU['account.move.line'].search(aml_dom(ps.ids)):
+        by.setdefault(l.partner_id.commercial_partner_id.id, []).append(l)
+    res = {}
+    for p in ps:
+        ls = by.get(p.id, [])
+        net = round(sum([x.balance for x in ls]), 2)
+        cred = p.x_party_group == 'creditor'
+        total = -net if cred else net
+        bills = [x for x in ls if (x.credit if cred else x.debit) > 0]
+        b = [0.0] * 7
+        rem = total
+        oldest = 0
+        for l in sorted(bills, key=lambda x: (x.date, x.id), reverse=True):
+            if rem <= 0.005:
+                break
+            take = min(rem, l.credit if cred else l.debit)
+            age = (today - l.date).days
+            i = 6
+            for k in range(6):
+                if age <= EDGES[k]:
+                    i = k
+                    break
+            b[i] += take
+            rem -= take
+            oldest = max(oldest, age)
+        if rem > 0.005:
+            b[6] += rem
+        res[p.id] = {'total': round(net, 2), 'slabs': [round(x, 2) for x in b], 'oldest': oldest}
+    return res
+
+
+def ser_party(p, bal):
+    return {'id': p.id, 'name': p.name or '', 'city': p.city or '', 'phone': p.phone or '', 'wa_mobile': p.x_wa_mobile or '',
+            'balance': round(bal, 2)}
+
+
+def pdate(s, default):
+    s = (s or '')[:10]
+    try:
+        return datetime.datetime.strptime(s, '%Y-%m-%d').date()
+    except Exception:
+        return default
+
+
+def fy_start():
+    t = datetime.date.today()
+    return datetime.date(t.year if t.month >= 4 else t.year - 1, 4, 1)
+
+
+def clean_mobile(s):
+    d = digits(s)
+    if not d:
+        return ''
+    if len(d) == 12 and d.startswith('91'):
+        d = d[2:]
+    if len(d) == 11 and d.startswith('0'):
+        d = d[1:]
+    if len(d) != 10:
+        raise UserError('Enter a 10-digit mobile number (or leave it empty to delete).')
+    return '+91 ' + d[:5] + ' ' + d[5:]
 
 
 try:
@@ -291,6 +402,111 @@ try:
                 except Exception:
                     pass
             out = {'ok': True, 'receipt': ser_rec(r)}
+
+    elif op == 'parties':
+        dv = need_device()
+        ps = own_parties(dv.x_user_id, (P.get('q') or '').strip())
+        bal = balances(ps)
+        rows = [ser_party(p, bal.get(p.id, 0.0)) for p in ps]
+        if (P.get('zero') or '') != '1':
+            rows = [r for r in rows if abs(r['balance']) >= 1]
+        srt = P.get('sort') or 'high'
+        if srt == 'az':
+            rows.sort(key=lambda r: r['name'].lower())
+        elif srt == 'low':
+            rows.sort(key=lambda r: r['balance'])
+        else:
+            rows.sort(key=lambda r: -r['balance'])
+        due = sum([r['balance'] for r in rows if r['balance'] > 0])
+        adv = sum([-r['balance'] for r in rows if r['balance'] < 0])
+        out = {'ok': True, 'parties': rows[:400], 'n': len(rows), 'due': round(due, 2), 'adv': round(adv, 2), 'me': dv.x_user_id.name}
+
+    elif op == 'ageing':
+        dv = need_device()
+        ps = own_parties(dv.x_user_id, (P.get('q') or '').strip())
+        ag = ageing(ps)
+        rows = []
+        tot = [0.0] * 7
+        for p in ps:
+            a = ag.get(p.id)
+            if not a or abs(a['total']) < 1:
+                continue
+            r = ser_party(p, a['total'])
+            r['slabs'] = a['slabs']
+            r['oldest'] = a['oldest']
+            rows.append(r)
+            for k in range(7):
+                tot[k] += a['slabs'][k]
+        srt = P.get('sort') or 'old'
+        if srt == 'high':
+            rows.sort(key=lambda r: -r['balance'])
+        elif srt == 'az':
+            rows.sort(key=lambda r: r['name'].lower())
+        else:
+            rows.sort(key=lambda r: (-r['oldest'], -r['balance']))
+        out = {'ok': True, 'parties': rows, 'slabs': SLABS, 'totals': [round(x, 2) for x in tot], 'me': dv.x_user_id.name}
+
+    elif op == 'ledger':
+        dv = need_device()
+        p = own_party(dv.x_user_id, P.get('partner'))
+        d1 = pdate(P.get('from'), fy_start())
+        d2 = pdate(P.get('to'), datetime.date.today())
+        AML = SU['account.move.line']
+        base = aml_dom([p.id])
+        opening = sum(AML.search(base + [('date', '<', d1)]).mapped('balance'))
+        ls = AML.search(base + [('date', '>=', d1), ('date', '<=', d2), '|', ('debit', '!=', 0), ('credit', '!=', 0)], order='date asc, id asc')
+        run = opening
+        rows = []
+        for l in ls:
+            run += l.balance
+            mv = l.move_id
+            typ = LABELS.get(mv.move_type) or (('Receipt' if l.credit else 'Payment') if mv.journal_id.type in ('bank', 'cash') else 'Journal')
+            rows.append({'date': l.date.strftime('%d/%m/%Y'), 'type': typ, 'no': mv.name or '', 'text': (l.name or l.ref or '')[:60],
+                         'dr': round(l.debit, 2), 'cr': round(l.credit, 2), 'run': round(run, 2)})
+        ag = ageing(p).get(p.id) or {'total': 0, 'slabs': [0] * 7, 'oldest': 0}
+        out = {'ok': True, 'party': ser_party(p, run if d2 >= datetime.date.today() else sum(AML.search(base).mapped('balance'))),
+               'from': d1.strftime('%Y-%m-%d'), 'to': d2.strftime('%Y-%m-%d'), 'opening': round(opening, 2),
+               'dr': round(sum(ls.mapped('debit')), 2), 'cr': round(sum(ls.mapped('credit')), 2), 'closing': round(run, 2),
+               'lines': rows[-500:], 'cut': max(0, len(rows) - 500), 'slabs': SLABS, 'ageing': ag}
+
+    elif op == 'pdf':
+        dv = need_device()
+        u = dv.x_user_id
+        p = own_party(u, P.get('partner'))
+        d1 = pdate(P.get('from'), fy_start())
+        d2 = pdate(P.get('to'), datetime.date.today())
+        det = (P.get('detailed') or '') == '1'
+        ls = SU['account.move.line'].search(aml_dom([p.id]) + [('date', '>=', d1), ('date', '<=', d2)])
+        REP = SU['ir.actions.report']
+        if ls:
+            pdf = REP._render_qweb_pdf('agw_party_ledger.report_party_statement', ls.ids, data={'detailed': det, 'ctx_partners': p})[0]
+        else:
+            pdf = REP._render_qweb_pdf('agw_party_ledger.report_partner_statement', [p.id])[0]
+        fname = 'Ledger%s - %s - %s to %s.pdf' % (' Detailed' if det else '', p.name, d1.strftime('%d-%m-%Y'), d2.strftime('%d-%m-%Y'))
+        att = ATT.create({'name': fname, 'raw': pdf, 'mimetype': 'application/pdf', 'res_model': 'res.partner', 'res_id': p.id})
+        base_url = ICP.get_param('web.base.url').rstrip('/')
+        url = '%s/web/content/%s?access_token=%s&download=true' % (base_url, att.id, att.generate_access_token()[0])
+        bal = sum(SU['account.move.line'].search(aml_dom([p.id])).mapped('balance'))
+        wa = wa_number(p)
+        text = 'Dear %s,\nYour account statement from Aggarwal Glass Works (%s to %s).\nBalance as on today: %s %s\nStatement (PDF): %s' % (
+            p.name, d1.strftime('%d/%m/%Y'), d2.strftime('%d/%m/%Y'), inr(abs(bal)), 'payable by you' if bal >= 0 else 'advance with us', url)
+        if (P.get('share') or '') == '1':
+            p.message_post(body='Ledger statement (%s to %s) shared on WhatsApp by %s from the receipt app.' % (
+                d1.strftime('%d/%m/%Y'), d2.strftime('%d/%m/%Y'), u.name), subtype_xmlid='mail.mt_note')
+        out = {'ok': True, 'url': url, 'name': fname, 'wa': wa.replace('+', ''), 'text': text}
+
+    elif op == 'setmobile':
+        dv = need_device()
+        u = dv.x_user_id
+        p = own_party(u, P.get('partner'))
+        ph = clean_mobile(P.get('phone'))
+        wa = clean_mobile(P.get('wa'))
+        old = (p.phone or '', p.x_wa_mobile or '')
+        if (ph, wa) != old:
+            p.write({'phone': ph or False, 'x_wa_mobile': wa or False})
+            p.message_post(body='Mobile changed by %s from the receipt app. Mobile: %s -> %s. WhatsApp: %s -> %s.' % (
+                u.name, old[0] or '(none)', ph or '(deleted)', old[1] or '(none)', wa or '(none)'), subtype_xmlid='mail.mt_note')
+        out = {'ok': True, 'phone': p.phone or '', 'wa_mobile': p.x_wa_mobile or ''}
 
     else:
         out = {'ok': False, 'error': 'Unknown request'}
