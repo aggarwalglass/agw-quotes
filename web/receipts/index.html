@@ -54,6 +54,8 @@ input[type=date] { font-size:16px; padding:10px 8px; min-width:0; }
 .hidden { display:none !important; }
 .spin { display:inline-block; width:18px; height:18px; border:3px solid #ddd; border-top-color:var(--gold); border-radius:50%; animation:s 1s linear infinite; vertical-align:middle; margin-right:8px; }
 @keyframes s { to { transform:rotate(360deg); } }
+header .hb { width:auto; background:none; color:#fff; font-size:24px; padding:0 6px 0 0; line-height:1; }
+.lg .r.tap { cursor:pointer; } .lg .r.tap:active { background:#efe9dc; }
 .top-sum { display:flex; justify-content:space-between; align-items:center; }
 .tabs { position:fixed; left:0; right:0; bottom:0; background:#111; display:flex; z-index:6; padding-bottom:env(safe-area-inset-bottom); }
 .tabs button { background:none; color:#bdbdbd; border-radius:0; padding:12px 4px; font-size:15px; }
@@ -76,7 +78,7 @@ body { padding-bottom:64px; }
 </style>
 </head>
 <body>
-<header><img src="logo.png" alt=""><div class="t" id="ttl">Receipts</div><div class="who" id="who"></div></header>
+<header><button id="hb" class="hb hidden" aria-label="Back">←</button><img src="logo.png" alt=""><div class="t" id="ttl">Receipts</div><div class="who" id="who"></div></header>
 <nav class="tabs hidden" id="tabs"><button data-t="rec">Receipts</button><button data-t="led">Ledger</button><button data-t="age">Ageing</button></nav>
 <main id="app"><div class="card"><span class="spin"></span>Loading…</div></main>
 <script>
@@ -117,11 +119,23 @@ async function upload(b64) {
   return { t: tok, n: parts.length };
 }
 
+/* ---------- back: header arrow and the phone's back button ---------- */
+let BACK = null, PUSHED = false;
+function setBack(fn) {
+  BACK = fn || null;
+  $('#hb').classList.toggle('hidden', !BACK);
+  if (BACK && !PUSHED) { try { history.pushState({ agw: 1 }, ''); PUSHED = true; } catch (e) {} }
+  if (!BACK && PUSHED) { PUSHED = false; try { history.back(); } catch (e) {} }
+}
+window.addEventListener('popstate', () => { PUSHED = false; if (BACK) { const f = BACK; f(); } });
+document.getElementById('hb').onclick = () => { if (BACK) BACK(); };
+
 function setWho() { $('#who').textContent = S.me || ''; }
 function errBox(msg) { return msg ? '<div class="err">' + esc(msg) + '</div>' : ''; }
 
 /* ---------- first time: mobile number, then admin approves this phone ---------- */
 function setup(msg) {
+  setBack(null);
   app.innerHTML = '<div class="card"><h2>Start the receipt app</h2><p class="muted">Enter your mobile number. The office approves this phone once.</p>' +
     errBox(msg) + '<label>Your mobile number</label><input id="mob" type="tel" inputmode="numeric" maxlength="14" placeholder="98xxxxxxxx">' +
     '<div style="height:12px"></div><button class="pri" id="go">Continue</button></div>';
@@ -136,6 +150,7 @@ function setup(msg) {
 }
 
 function waiting() {
+  setBack(null);
   app.innerHTML = '<div class="card"><h2>Waiting for approval</h2><p>The office has been asked to approve this phone. Once approved, tap the button below.</p>' +
     '<button class="pri" id="chk">Check again</button></div>';
   $('#chk').onclick = start;
@@ -154,7 +169,7 @@ async function start() {
 
 /* ---------- home: what I am holding + my receipts ---------- */
 async function home() {
-  showTab('rec');
+  showTab('rec'); setBack(null);
   app.innerHTML = '<div class="card"><button class="gold" id="new">+ New receipt / नई रसीद</button></div><div id="mine" class="card"><span class="spin"></span>Loading your receipts…</div>';
   $('#new').onclick = () => { S.client = null; S.mode = 'cash'; S.amount = ''; S.photo = ''; S.shot = ''; S.key = rnd(32); getGeo(); pickClient(); };
   try {
@@ -180,7 +195,7 @@ function getGeo() {
 
 /* ---------- step 1: pick the client (own clients only) ---------- */
 function pickClient() {
-  hideTabs();
+  hideTabs(); setBack(home); $('#ttl').textContent = 'New receipt';
   app.innerHTML = '<div class="card"><h2>1. Client</h2><input id="q" placeholder="Search name, city or mobile" autocomplete="off"><div id="res" style="margin-top:6px"></div></div>' +
     '<button class="ghost" id="back">Cancel</button>';
   $('#back').onclick = home;
@@ -203,6 +218,7 @@ function pickClient() {
 
 /* ---------- step 2: amount + mode ---------- */
 function amountStep(msg) {
+  setBack(pickClient);
   const c = S.client;
   app.innerHTML = '<div class="card"><div class="muted">Client</div><div class="n" style="font-weight:700;font-size:18px">' + esc(c.name) + '</div><div class="muted">' + esc(c.city) + '</div></div>' +
     '<div class="card"><h2>2. Amount and mode</h2>' + errBox(msg) +
@@ -247,6 +263,7 @@ let STREAM = null;
 function stopCam() { if (STREAM) { STREAM.getTracks().forEach(t => t.stop()); STREAM = null; } }
 
 async function signStep(msg) {
+  setBack(() => { stopCam(); amountStep(); });
   const c = S.client, modeTxt = S.mode === 'cash' ? 'cash / नकद' : 'cheque no. ' + S.extra.chq_no;
   app.innerHTML = '<div class="card"><h2>3. Client signature / ग्राहक के हस्ताक्षर</h2>' + errBox(msg) +
     '<div class="decl">I, <b>' + esc(c.name) + '</b>, have paid <b>' + inr(S.amount) + '</b> by ' + esc(modeTxt) + ' to Aggarwal Glass Works.<br><span class="muted">मैंने ' + inr(S.amount) + ' Aggarwal Glass Works को दिए हैं।</span></div>' +
@@ -294,6 +311,7 @@ async function signStep(msg) {
 
 /* ---------- save ---------- */
 async function save() {
+  setBack(null);
   app.innerHTML = '<div class="card"><h2><span class="spin"></span>Saving receipt…</h2><p class="muted" id="st">Sending to the office</p></div>';
   const st = t => { const e = $('#st'); if (e) e.textContent = t; };
   try {
@@ -312,6 +330,7 @@ async function save() {
 }
 
 function done(r) {
+  setBack(home);
   app.innerHTML = '<div class="card" style="text-align:center"><div style="font-size:44px">✓</div><h2>Receipt saved</h2><div class="big">' + esc(r.amount_txt) + '</div>' +
     '<div class="muted">' + esc(r.mode) + ' · ' + esc(r.client) + '</div><div style="margin:10px 0"><span class="pill">' + esc(r.no) + '</span></div>' +
     '<p class="muted">WhatsApp to client: ' + esc(r.wa || '-') + '</p>' + (r.state === 'with_collector' ? '<p><b>Give this ' + esc(r.mode.toLowerCase()) + ' to the office today.</b></p>' : '') +
@@ -337,7 +356,7 @@ const dmy = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) 
 
 /* ---------- Ledger: my parties ---------- */
 async function parties() {
-  showTab('led');
+  showTab('led'); setBack(home); LS.ret = parties;
   app.innerHTML = '<div class="card"><input id="q" placeholder="Search party, city or mobile" value="' + esc(LS.q) + '" autocomplete="off">' +
     '<div class="seg" id="srt"><button data-s="high">Highest due</button><button data-s="low">Advances</button><button data-s="az">A–Z</button></div>' +
     '<label style="display:flex;gap:8px;align-items:center;margin:4px 0 0;color:var(--mut)"><input type="checkbox" id="zero" style="width:auto"' + (LS.zero ? ' checked' : '') + '> Show zero-balance parties</label>' +
@@ -366,14 +385,14 @@ async function parties() {
 
 /* ---------- Ledger: one party, by dates ---------- */
 async function ledger(party, from, to) {
-  hideTabs(); $('#ttl').textContent = 'Ledger'; window.scrollTo(0, 0);
+  hideTabs(); $('#ttl').textContent = 'Ledger'; window.scrollTo(0, 0); const ret = LS.ret || parties; setBack(ret);
   const t = new Date(), fy = new Date(t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1, 3, 1);
   from = from || ymd(new Date(fy.getTime() - fy.getTimezoneOffset() * 60000)); to = to || ymd(new Date(t.getTime() - t.getTimezoneOffset() * 60000));
   app.innerHTML = '<button class="ghost" id="back">← My parties</button><div style="height:10px"></div>' +
     '<div class="card"><div style="font-weight:700;font-size:18px">' + esc(party.name) + '</div><div class="muted" id="pmob">' + esc(party.city) + (party.phone ? ' · ' + esc(party.phone) : '') + '</div>' +
     '<div class="row" style="margin-top:8px"><div><label>From</label><input id="f" type="date" value="' + from + '"></div><div><label>To</label><input id="t" type="date" value="' + to + '"></div></div>' +
     '<div style="height:8px"></div><button class="pri" id="go">Show</button></div><div id="body" class="card"><span class="spin"></span>Loading ledger…</div>';
-  $('#back').onclick = parties;
+  $('#back').onclick = ret; $('#back').textContent = ret === ageingScreen ? '← Ageing' : '← My parties';
   $('#go').onclick = () => ledger(party, $('#f').value, $('#t').value);
   try {
     const j = await api('ledger', { partner: party.id, from, to });
@@ -384,10 +403,10 @@ async function ledger(party, from, to) {
     h += '<div class="row" style="margin-top:14px"><button class="gold" id="wa">WhatsApp PDF</button><button class="ghost" id="dl">Download PDF</button></div>' +
       '<label style="display:flex;gap:8px;align-items:center;color:var(--mut)"><input type="checkbox" id="det" style="width:auto"> Detailed (with items)</label>' +
       '<div style="height:8px"></div><button class="ghost" id="mob">📞 Add / change mobile number</button>';
-    h += '<h2 style="margin-top:14px">Entries</h2>' + (j.cut ? '<p class="muted">Showing the last 500 entries. Pick a shorter date range for older ones.</p>' : '') +
+    h += '<h2 style="margin-top:14px">Entries</h2><p class="muted" style="margin-top:-6px">Tap a bill to open or send it.</p>' + (j.cut ? '<p class="muted">Showing the last 500 entries. Pick a shorter date range for older ones.</p>' : '') +
       '<div class="lg"><div class="r"><div>' + dmy(j.from) + ' · Opening balance</div><div class="a">' + inr(j.opening) + '</div></div>' +
-      (j.lines.length ? j.lines.map(l => '<div class="r"><div><b>' + esc(l.date) + '</b> · ' + esc(l.type) + '<div class="muted">' + esc(l.no) + (l.text && l.text !== l.no ? ' · ' + esc(l.text) : '') + '</div></div>' +
-        '<div class="a">' + (l.dr ? '<span class="dr">' + inr(l.dr) + ' Dr</span>' : '<span class="cr">' + inr(l.cr) + ' Cr</span>') + '<div class="muted">Bal ' + inr(l.run) + '</div></div></div>').join('') : '<div class="r muted">No entries in these dates.</div>') + '</div>';
+      (j.lines.length ? j.lines.map((l, i) => '<div class="r' + (l.inv ? ' tap' : '') + '" data-i="' + i + '"><div><b>' + esc(l.date) + '</b> · ' + esc(l.type) + '<div class="muted">' + esc(l.no) + (l.text && l.text !== l.no ? ' · ' + esc(l.text) : '') + '</div></div>' +
+        '<div class="a">' + (l.dr ? '<span class="dr">' + inr(l.dr) + ' Dr</span>' : '<span class="cr">' + inr(l.cr) + ' Cr</span>') + '<div class="muted">Bal ' + inr(l.run) + '</div>' + (l.inv ? '<div style="font-size:12px;color:#b8862f">Open bill ›</div>' : '') + '</div></div>').join('') : '<div class="r muted">No entries in these dates.</div>') + '</div>';
     $('#body').innerHTML = h;
     const pdf = async (share, btn) => {
       const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Making PDF…';
@@ -400,12 +419,36 @@ async function ledger(party, from, to) {
     $('#wa').onclick = () => pdf(true, $('#wa'));
     $('#dl').onclick = () => pdf(false, $('#dl'));
     $('#mob').onclick = () => mobileEdit(party, () => ledger(party, from, to));
+    $('#body').querySelectorAll('.r.tap').forEach(el => el.onclick = () => bill(party, j.lines[+el.dataset.i], () => ledger(party, from, to)));
   } catch (e) { $('#body').innerHTML = errBox(e.message); }
 }
 function alertBox(msg) { const d = document.createElement('div'); d.className = 'err'; d.textContent = msg; $('#body').prepend(d); setTimeout(() => d.remove(), 6000); }
 
+/* ---------- one bill: items, open PDF, send on WhatsApp ---------- */
+async function bill(party, line, back) {
+  setBack(back); window.scrollTo(0, 0);
+  app.innerHTML = '<button class="ghost" id="bk">← Ledger</button><div style="height:10px"></div><div class="card" id="bb"><span class="spin"></span>Loading bill…</div>';
+  $('#bk').onclick = back;
+  try {
+    const j = await api('bill', { move: line.mid });
+    const b = j.bill;
+    let h = '<div class="top-sum"><div><div class="muted">' + esc(b.type) + '</div><div style="font-weight:700;font-size:18px">' + esc(b.no) + '</div><div class="muted">' + esc(b.date) + ' · ' + esc(party.name) + '</div></div>' +
+      '<div class="bal"><div class="big" style="font-size:20px">' + inr(b.total) + '</div>' + (b.due > 0.5 ? '<span class="pill warn">Due ' + inr(b.due) + '</span>' : '<span class="pill ok">Paid</span>') + '</div></div>';
+    h += '<div class="lg" style="margin-top:10px">' + b.items.map(it => '<div class="r"><div>' + esc(it.name) + '<div class="muted">' + esc(it.qty) + ' × ' + inr(it.price) + (it.disc ? ' (−' + it.disc + '%)' : '') + '</div></div><div class="a">' + inr(it.total) + '</div></div>').join('') + '</div>';
+    if (b.tax) h += '<div class="sum2" style="margin-top:8px"><div>Taxable</div><div class="v">' + inr(b.untaxed) + '</div><div>GST</div><div class="v">' + inr(b.tax) + '</div><div><b>Total</b></div><div class="v"><b>' + inr(b.total) + '</b></div></div>';
+    h += '<div class="row" style="margin-top:14px"><button class="gold" id="wa">Send on WhatsApp</button><button class="ghost" id="op">Open PDF</button></div>';
+    $('#bb').innerHTML = h;
+    $('#op').onclick = () => { location.href = b.url; };
+    $('#wa').onclick = async () => {
+      try { const k = await api('bill', { move: line.mid, share: 1 }); location.href = 'https://wa.me/' + (k.bill.wa || '') + '?text=' + encodeURIComponent(k.bill.text); }
+      catch (e) { $('#bb').insertAdjacentHTML('afterbegin', errBox(e.message)); }
+    };
+  } catch (e) { $('#bb').innerHTML = errBox(e.message); }
+}
+
 /* ---------- change / add / delete a party's mobile ---------- */
 function mobileEdit(party, back, msg) {
+  setBack(back);
   app.innerHTML = '<div class="card"><h2>Mobile number</h2><div style="font-weight:700">' + esc(party.name) + '</div>' +
     (party.problem ? '<div class="err" style="background:#fff6e6;color:#7a5410">' + esc(party.problem) + '</div>' : '') + errBox(msg) +
     '<p class="muted">The bill and receipt WhatsApps go to this number. If the client has no number, it is added straight away. Changing or deleting a number goes to the office (Kalra / Vidhi) for approval.</p>' +
@@ -429,7 +472,7 @@ function mobileEdit(party, back, msg) {
 
 /* ---------- clients whose bills could not go on WhatsApp ---------- */
 async function fixWa() {
-  hideTabs(); $('#ttl').textContent = 'WhatsApp numbers'; window.scrollTo(0, 0);
+  setBack(parties); hideTabs(); $('#ttl').textContent = 'WhatsApp numbers'; window.scrollTo(0, 0);
   app.innerHTML = '<button class="ghost" id="back">← My parties</button><div style="height:10px"></div><div id="res" class="card"><span class="spin"></span>Loading…</div>';
   $('#back').onclick = parties;
   try {
@@ -445,7 +488,7 @@ async function fixWa() {
 
 /* ---------- Ageing: my parties, oldest money first ---------- */
 async function ageingScreen() {
-  showTab('age');
+  showTab('age'); setBack(home); LS.ret = ageingScreen;
   app.innerHTML = '<div class="card"><input id="q" placeholder="Search party or city" value="' + esc(LS.aq) + '" autocomplete="off">' +
     '<div class="seg" id="srt"><button data-s="old">Oldest money</button><button data-s="high">Highest</button><button data-s="az">A–Z</button></div></div>' +
     '<div id="res" class="card"><span class="spin"></span>Working out ageing…</div>';

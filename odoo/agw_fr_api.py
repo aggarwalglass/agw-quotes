@@ -483,7 +483,8 @@ try:
             mv = l.move_id
             typ = LABELS.get(mv.move_type) or (('Receipt' if l.credit else 'Payment') if mv.journal_id.type in ('bank', 'cash') else 'Journal')
             rows.append({'date': l.date.strftime('%d/%m/%Y'), 'type': typ, 'no': mv.name or '', 'text': (l.name or l.ref or '')[:60],
-                         'dr': round(l.debit, 2), 'cr': round(l.credit, 2), 'run': round(run, 2)})
+                         'dr': round(l.debit, 2), 'cr': round(l.credit, 2), 'run': round(run, 2), 'mid': mv.id,
+                         'inv': mv.move_type in ('out_invoice', 'out_refund')})
         ag = ageing(p).get(p.id) or {'total': 0, 'slabs': [0] * 7, 'oldest': 0}
         out = {'ok': True, 'party': ser_party(p, run if d2 >= datetime.date.today() else sum(AML.search(base).mapped('balance'))),
                'from': d1.strftime('%Y-%m-%d'), 'to': d2.strftime('%Y-%m-%d'), 'opening': round(opening, 2),
@@ -552,6 +553,34 @@ try:
                                         user_id=aid)
             req_no = r.x_name or ''
         out = {'ok': True, 'phone': p.phone or '', 'wa_mobile': p.x_wa_mobile or '', 'added': added, 'request': req_no}
+
+    elif op == 'bill':
+        # one bill / credit note of an own party: items, PDF link (customer portal PDF, same layout as Odoo), WhatsApp text
+        dv = need_device()
+        u = dv.x_user_id
+        mv = SU['account.move'].browse(int(P.get('move') or 0)).exists()
+        if not mv or mv.move_type not in ('out_invoice', 'out_refund') or mv.state != 'posted':
+            raise UserError('Bill not found.')
+        p = own_party(u, mv.commercial_partner_id.id)
+        mv._portal_ensure_token()
+        base_url = ICP.get_param('web.base.url').rstrip('/')
+        url = '%s/my/invoices/%s?access_token=%s&report_type=pdf&download=true' % (base_url, mv.id, mv.access_token)
+        items = []
+        for il in mv.invoice_line_ids:
+            if il.display_type != 'product':
+                continue
+            items.append({'name': (il.product_id.display_name or il.name or '')[:70],
+                          'qty': ('%g %s' % (il.quantity, il.product_uom_id.name or '')).strip(),
+                          'price': round(il.price_unit, 2), 'disc': round(il.discount or 0, 1), 'total': round(il.price_total, 2)})
+        kind = 'Credit Note' if mv.move_type == 'out_refund' else 'Bill'
+        text = 'Dear %s,\nYour %s %s dated %s from Aggarwal Glass Works.\nAmount: %s\nPDF: %s' % (
+            p.name, kind.lower(), mv.name, mv.invoice_date.strftime('%d/%m/%Y') if mv.invoice_date else '', inr(mv.amount_total), url)
+        if (P.get('share') or '') == '1':
+            mv.message_post(body='%s shared on WhatsApp by %s from the receipt app.' % (kind, u.name), subtype_xmlid='mail.mt_note')
+        out = {'ok': True, 'bill': {'id': mv.id, 'no': mv.name or '', 'type': kind,
+                                    'date': mv.invoice_date.strftime('%d/%m/%Y') if mv.invoice_date else '',
+                                    'untaxed': round(mv.amount_untaxed, 2), 'tax': round(mv.amount_tax, 2), 'total': round(mv.amount_total, 2),
+                                    'due': round(mv.amount_residual, 2), 'items': items, 'url': url, 'wa': wa_number(p).replace('+', ''), 'text': text}}
 
     elif op == 'fixwa':
         # own parties whose bills could not go on WhatsApp (flag x_wa_problem set by actions 2008 / 2013)
