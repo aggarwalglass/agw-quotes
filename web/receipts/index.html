@@ -189,23 +189,38 @@ async function home() {
 
 
 /* ---------- next vehicle: how much more to collect (Lakshay 4 Dec) ---------- */
+// From Thursday 10 Dec 2026 bills for their clients stop until the target is met (owner can allow a bill).
+const BLOCK_FROM = new Date(2026, 11, 10);
 async function loadTarget() {
   const box = $('#tgt'); if (!box) return;
   try {
     const j = await api('target'); const t = j.target; if (!$('#tgt')) return;
     if (t.required === null || t.required === undefined) { box.classList.add('hidden'); return; }
+    const live = new Date() >= BLOCK_FROM;
     const head = t.ok
-      ? '<div class="okbox"><b>✓ Next vehicle can go</b><div style="font-size:14px">अगली गाड़ी जा सकती है</div></div>'
-      : '<div class="err" style="margin:0"><div style="font-size:14px">Collect before the next vehicle · अगली गाड़ी से पहले वसूली</div><div class="big">' + inr(t.need) + '</div></div>';
-    box.innerHTML = head + '<div class="sum2" style="margin-top:10px">' +
-      '<div>Balance before last vehicle (' + esc(t.last_date) + ')</div><div class="v">' + inr(t.last_before) + '</div>' +
+      ? '<div class="okbox"><b>✓ ' + (live ? 'Bills can be made for your clients' : 'Next vehicle can go') + '</b><div style="font-size:14px">' + (live ? 'आपके ग्राहकों के बिल बन सकते हैं' : 'अगली गाड़ी जा सकती है') + '</div></div>'
+      : '<div class="err" style="margin:0"><div style="font-size:14px">' + (live ? 'Bills stopped – collect first · बिल बंद – पहले वसूली करें' : 'Collect before the next vehicle · अगली गाड़ी से पहले वसूली') + '</div><div class="big">' + inr(t.need) + '</div></div>';
+    const startTxt = (t.last_date === '04/12/2026') ? 'Starting balance (4 Dec)' : 'Balance before last vehicle (' + esc(t.last_date) + ')';
+    let h = head + '<div class="sum2" style="margin-top:10px">' +
+      '<div>' + startTxt + '</div><div class="v">' + inr(t.last_before) + '</div>' +
       '<div>Must come down by</div><div class="v">' + inr(t.per_trip) + '</div>' +
       '<div><b>Target balance</b></div><div class="v"><b>' + inr(t.required) + '</b></div>' +
       '<div>Your balance now</div><div class="v">' + inr(t.balance_now) + '</div></div>' +
       (t.pending_n ? '<p class="muted" style="margin:8px 0 0">Includes ' + t.pending_n + ' receipt' + (t.pending_n > 1 ? 's' : '') + ' of ' + inr(t.pending_app) + ' from this app, counted at once. A receipt the office rejects is added back.</p>' : '');
+    if (!live) {
+      h += '<div style="margin-top:12px;background:#fff6e6;border:1px solid #eadfc8;border-radius:10px;padding:10px 12px;font-size:15px;color:#5c4210">' +
+        '<b>Important – from Thursday 10 December 2026</b><br>' +
+        'Bills for your clients will be made only when your total balance (what your clients owe) has come down by <b>' + inr(t.per_trip) + '</b> from the balance before the last vehicle. ' +
+        'Starting point: your balance on 4 December. Each time a vehicle goes, collect that vehicle\'s bills plus ' + inr(t.per_trip) + ' before the next vehicle. ' +
+        'If the target is not met, no bill will be made for your clients – whoever makes the bill – unless the owner allows it. Payments you enter in this app count at once.' +
+        '<div style="margin-top:8px"><b>ज़रूरी – गुरुवार 10 दिसंबर 2026 से</b><br>' +
+        'आपके ग्राहकों के बिल तभी बनेंगे जब आपका कुल बैलेंस (ग्राहकों का बकाया) पिछली गाड़ी से पहले वाले बैलेंस से <b>' + inr(t.per_trip) + '</b> कम हो जाएगा। ' +
+        'शुरुआत 4 दिसंबर के बैलेंस से। हर गाड़ी के बाद, अगली गाड़ी से पहले उस गाड़ी के बिल जितनी पेमेंट + ' + inr(t.per_trip) + ' वसूल करें। ' +
+        'टारगेट पूरा न होने पर आपके ग्राहकों का कोई बिल नहीं बनेगा, चाहे बिल कोई भी बनाए – सिर्फ़ मालिक की मंज़ूरी से बनेगा। इस ऐप में डाली गई पेमेंट तुरंत गिनी जाएगी।</div></div>';
+    }
+    box.innerHTML = h;
   } catch (e) { if ($('#tgt')) $('#tgt').innerHTML = errBox(e.message); }
 }
-
 function getGeo() {
   S.geo = null;
   if (!navigator.geolocation) return;
