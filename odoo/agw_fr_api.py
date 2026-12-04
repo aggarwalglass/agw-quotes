@@ -554,6 +554,20 @@ try:
             req_no = r.x_name or ''
         out = {'ok': True, 'phone': p.phone or '', 'wa_mobile': p.x_wa_mobile or '', 'added': added, 'request': req_no}
 
+    elif op == 'target':
+        # 4 Dec 2026 (Lakshay): before every vehicle the total balance must be down by ICP agw.fs.trip_target
+        # (Sunil 30,000 / Sandeep 20,000) from the balance before the previous vehicle. Worked out by server action
+        # "AGW Field Staff Calc" (ICP agw.fs.calc_action_id). App receipts count at once. No incentive shown here.
+        dv = need_device()
+        aid = int(ICP.get_param('agw.fs.calc_action_id') or 0)
+        res = SU['ir.actions.server'].browse(aid).with_context(agw_uid=dv.x_user_id.id, agw_part='target').run() if aid else {}
+        t = ((res or {}).get('agw') or {}).get('target') or {}
+        lt = t.get('last_trip') or {}
+        out = {'ok': True, 'target': {'per_trip': t.get('per_trip') or 0, 'balance_now': t.get('balance_now') or 0,
+                                      'pending_app': t.get('pending_app') or 0, 'pending_n': t.get('pending_n') or 0,
+                                      'last_date': lt.get('date') or '', 'last_before': lt.get('before'), 'required': t.get('required'),
+                                      'need': t.get('need') or 0, 'ok': bool(t.get('ok'))}}
+
     elif op == 'bill':
         # one bill / credit note of an own party: items, PDF link (customer portal PDF, same layout as Odoo), WhatsApp text
         dv = need_device()

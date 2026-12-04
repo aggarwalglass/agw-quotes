@@ -170,7 +170,8 @@ async function start() {
 /* ---------- home: what I am holding + my receipts ---------- */
 async function home() {
   showTab('rec'); setBack(null);
-  app.innerHTML = '<div class="card"><button class="gold" id="new">+ New receipt / नई रसीद</button></div><div id="mine" class="card"><span class="spin"></span>Loading your receipts…</div>';
+  app.innerHTML = '<div id="tgt" class="card"><span class="spin"></span>Checking your next vehicle…</div><div class="card"><button class="gold" id="new">+ New receipt / नई रसीद</button></div><div id="mine" class="card"><span class="spin"></span>Loading your receipts…</div>';
+  loadTarget();
   $('#new').onclick = () => { S.client = null; S.mode = 'cash'; S.amount = ''; S.photo = ''; S.shot = ''; S.key = rnd(32); getGeo(); pickClient(); };
   try {
     const j = await api('mine');
@@ -184,6 +185,25 @@ async function home() {
       '<div class="bal"><b>' + esc(r.amount_txt) + '</b><div class="muted">' + esc(r.mode) + '</div></div></div>').join('') + '</div>';
     $('#mine').innerHTML = h;
   } catch (e) { $('#mine').innerHTML = errBox(e.message) + '<button class="ghost" id="re">Try again</button>'; $('#re').onclick = home; }
+}
+
+
+/* ---------- next vehicle: how much more to collect (Lakshay 4 Dec) ---------- */
+async function loadTarget() {
+  const box = $('#tgt'); if (!box) return;
+  try {
+    const j = await api('target'); const t = j.target; if (!$('#tgt')) return;
+    if (t.required === null || t.required === undefined) { box.classList.add('hidden'); return; }
+    const head = t.ok
+      ? '<div class="okbox"><b>✓ Next vehicle can go</b><div style="font-size:14px">अगली गाड़ी जा सकती है</div></div>'
+      : '<div class="err" style="margin:0"><div style="font-size:14px">Collect before the next vehicle · अगली गाड़ी से पहले वसूली</div><div class="big">' + inr(t.need) + '</div></div>';
+    box.innerHTML = head + '<div class="sum2" style="margin-top:10px">' +
+      '<div>Balance before last vehicle (' + esc(t.last_date) + ')</div><div class="v">' + inr(t.last_before) + '</div>' +
+      '<div>Must come down by</div><div class="v">' + inr(t.per_trip) + '</div>' +
+      '<div><b>Target balance</b></div><div class="v"><b>' + inr(t.required) + '</b></div>' +
+      '<div>Your balance now</div><div class="v">' + inr(t.balance_now) + '</div></div>' +
+      (t.pending_n ? '<p class="muted" style="margin:8px 0 0">Includes ' + t.pending_n + ' receipt' + (t.pending_n > 1 ? 's' : '') + ' of ' + inr(t.pending_app) + ' from this app, counted at once. A receipt the office rejects is added back.</p>' : '');
+  } catch (e) { if ($('#tgt')) $('#tgt').innerHTML = errBox(e.message); }
 }
 
 function getGeo() {
