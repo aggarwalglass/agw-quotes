@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="AGW Owner">
+<link rel="apple-touch-icon" href="https://aggarwalglass.github.io/agw-quotes/receipts/icon-192.png">
+<title>AGW Owner</title>
+<style>
+:root { --gold:#b8862f; --ink:#141414; --mut:#6b6b6b; --line:#e4e0d8; --bg:#f7f5f1; --ok:#1d7a3a; --bad:#b3261e; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif; }
+header { background:#111; color:#fff; padding:calc(10px + env(safe-area-inset-top)) 14px 10px; position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:10px; }
+header .t { font-weight:700; flex:1; }
+header select, header button { font:inherit; font-size:14px; border-radius:8px; border:0; padding:6px 8px; background:#2a2a2a; color:#fff; }
+main { padding:12px; max-width:640px; margin:0 auto; padding-bottom:40px; }
+.note { font-size:13px; color:var(--mut); margin:2px 2px 10px; }
+.tabs { display:flex; gap:6px; margin-bottom:10px; }
+.tabs button { flex:1; font:inherit; font-weight:600; padding:10px; border-radius:12px; border:1px solid #cfc9bd; background:#fff; }
+.tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+.card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+h2 { font-size:16px; margin:0 0 8px; color:var(--mut); font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+.big { font-size:30px; font-weight:800; }
+.row { display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1px solid #f0ece4; font-size:15px; }
+.row:last-child { border-bottom:0; }
+.row .v { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.mut { color:var(--mut); font-size:13px; }
+.pill { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; background:#f1ece1; color:#6b5323; }
+.pill.ok { background:#e5f3e9; color:var(--ok); } .pill.bad { background:#fdecea; color:var(--bad); }
+.bar { position:relative; height:12px; background:#eee8dc; border-radius:8px; margin:10px 0 4px; overflow:hidden; }
+.bar i { position:absolute; left:0; top:0; bottom:0; background:var(--gold); border-radius:8px; }
+.bar b { position:absolute; top:-2px; bottom:-2px; width:2px; background:#555; }
+.need { background:#fdecea; color:var(--bad); border-radius:10px; padding:10px 12px; }
+.okb { background:#e5f3e9; color:var(--ok); border-radius:10px; padding:10px 12px; }
+table { width:100%; border-collapse:collapse; font-size:14px; }
+td, th { padding:6px 4px; border-bottom:1px solid #f0ece4; text-align:right; white-space:nowrap; }
+td:first-child, th:first-child { text-align:left; }
+th { color:var(--mut); font-weight:600; font-size:12px; }
+.spin { display:inline-block; width:18px; height:18px; border:3px solid #ddd; border-top-color:var(--gold); border-radius:50%; animation:s 1s linear infinite; vertical-align:middle; margin-right:8px; }
+@keyframes s { to { transform:rotate(360deg); } }
+.err { background:#fdecea; color:var(--bad); padding:10px 12px; border-radius:10px; }
+</style>
+</head>
+<body>
+<header><div class="t">Field staff</div><select id="mon"></select><button id="rf">↻</button></header>
+<main>
+<div class="note">Trial incentive — only you see this; Sunil and Sandeep are not told.</div>
+<div class="tabs" id="tabs"></div>
+<div id="app"><div class="card"><span class="spin"></span>Working out the numbers…</div></div>
+</main>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr = x => { const neg = (+x || 0) < 0; const v = Math.round(Math.abs(+x || 0)); const s = String(v); let h = s.slice(0, -3), t = s.slice(-3); h = h.replace(/\B(?=(\d{2})+(?!\d))/g, ','); return (neg ? '–' : '') + '₹' + (h ? h + ',' : '') + t; };
+const lakh = x => '₹' + (Math.round((+x || 0) / 1000) / 100).toFixed(2) + ' L';
+let DATA = null, WHO = (function () { try { return localStorage.getItem('agw_owner_who') || '31'; } catch (e) { return '31'; } })();
+const mons = []; { const d = new Date(); for (let i = 0; i < 6; i++) { const y = d.getFullYear(), m = d.getMonth() - i; const dt = new Date(y, m, 1); if (dt < new Date(2026, 11, 1)) break; mons.push(dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0')); } }
+$('#mon').innerHTML = mons.map(m => '<option value="' + m + '">' + new Date(m + '-01').toLocaleString('en-IN', { month: 'short', year: 'numeric' }) + '</option>').join('');
+$('#mon').onchange = load; $('#rf').onclick = load;
+
+async function load() {
+  $('#app').innerHTML = '<div class="card"><span class="spin"></span>Working out the numbers…</div>';
+  try {
+    const r = await fetch('?op=data&month=' + encodeURIComponent($('#mon').value) + '&t=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
+    if (r.redirected || (r.headers.get('content-type') || '').indexOf('json') < 0) { location.reload(); return; }
+    const j = await r.json(); if (!j.ok) throw new Error(j.error || 'Error');
+    DATA = j; draw();
+  } catch (e) { $('#app').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+
+function draw() {
+  const ppl = DATA.people;
+  if (!ppl.find(p => String(p.uid) === WHO)) WHO = String(ppl[0].uid);
+  $('#tabs').innerHTML = ppl.map(p => '<button data-u="' + p.uid + '" class="' + (String(p.uid) === WHO ? 'on' : '') + '">' + esc(p.short) + '<div class="mut" style="color:inherit;opacity:.8;font-weight:500">' + inr(p.incentive ? p.incentive.total : 0) + '</div></button>').join('');
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { WHO = b.dataset.u; try { localStorage.setItem('agw_owner_who', WHO); } catch (e) {} draw(); });
+  const p = ppl.find(x => String(x.uid) === WHO), i = p.incentive, t = p.target;
+  let h = '';
+  // incentive
+  h += '<div class="card"><h2>Incentive · ' + esc(i.from) + ' – ' + esc(i.to) + '</h2><div class="big">' + inr(i.total) + '</div>' +
+    '<div class="mut">Monthly cap ' + inr(i.cap) + ' (recovery of dues over 120 days is outside it)</div>' +
+    '<div style="margin-top:10px">' +
+    row('Money in · bills up to 60 days', lakh(i.money_by_age[0]) + ' → ' + inr(i.recovery[0])) +
+    row('Money in · 61–120 days', lakh(i.money_by_age[1]) + ' → ' + inr(i.recovery[1])) +
+    row('Money in · over 120 days', lakh(i.money_by_age[2]) + ' → ' + inr(i.recovery[2])) +
+    row('Items · ' + i.item_sheets + ' sheets on ' + i.item_bills + ' bills paid in ≤30 days', (i.item_held ? '<span class="pill bad">held</span> ' : '') + inr(i.item_earned)) +
+    '</div>' + (i.item_held ? '<p class="mut" style="margin:8px 0 0">Item part held: 90+ day dues went up this month (' + lakh(i.over90_start) + ' → ' + lakh(i.over90_now) + ').</p>' : '') + '</div>';
+  // quarter
+  const q = i.quarter, cut = Math.max(0, q.cut_pct);
+  h += '<div class="card"><h2>Quarter bonus · ' + esc(q.from) + ' – ' + esc(q.to) + '</h2>' +
+    row('90+ day dues at start', lakh(q.over90_start)) + row('90+ day dues now', lakh(q.over90_now)) +
+    row('Cut so far', '<b>' + q.cut_pct + '%</b>') +
+    '<div class="bar"><i style="width:' + Math.min(100, cut / 50 * 100) + '%"></i><b style="left:50%"></b><b style="left:80%"></b></div>' +
+    '<div class="mut">25% cut → ' + inr(q.b25) + ' · 40% cut → ' + inr(q.b40) + (q.bonus_if_now ? ' · <b>earned now: ' + inr(q.bonus_if_now) + '</b>' : '') + '</div></div>';
+  // vehicle
+  if (t && t.required !== null && t.required !== undefined) {
+    h += '<div class="card"><h2>Next vehicle</h2>' + (t.ok ? '<div class="okb"><b>✓ Can go</b></div>' : '<div class="need">Must collect <b>' + inr(t.need) + '</b> more</div>') +
+      '<div style="margin-top:8px">' + row('Balance before last vehicle (' + esc(t.last_trip.date) + ')', lakh(t.last_trip.before)) +
+      row('Target (down ' + inr(t.per_trip) + ')', lakh(t.required)) + row('Balance now', lakh(t.balance_now)) +
+      (t.pending_n ? row('… of which app receipts not yet in books', inr(t.pending_app) + ' (' + t.pending_n + ')') : '') + '</div>';
+    if (t.trips && t.trips.length) {
+      h += '<table style="margin-top:10px"><tr><th>Vehicle</th><th>Bills</th><th>Balance before</th><th>Came down</th></tr>' +
+        t.trips.slice().reverse().map(r => '<tr><td>' + esc(r.date) + '</td><td>' + lakh(r.bills) + '</td><td>' + lakh(r.before) + '</td><td>' + (r.drop === undefined ? '–' : '<span class="pill ' + (r.met ? 'ok' : 'bad') + '">' + inr(r.drop) + '</span>') + '</td></tr>').join('') + '</table>';
+    }
+    h += '</div>';
+  }
+  // month
+  h += '<div class="card"><h2>This month</h2>' + row('Money received from his clients', lakh(i.money_total)) + row('His sales (without GST)', lakh(i.sales)) + row('Clients assigned', p.parties) + '</div>';
+  h += '<p class="mut">Worked out ' + esc(DATA.at) + '. Recovery: 0.10% / 0.30% / 1.00% by bill age (oldest bill first). Items: per sheet, bills paid within 30 days. Pull down ↻ to refresh.</p>';
+  $('#app').innerHTML = h;
+}
+function row(a, b) { return '<div class="row"><div>' + a + '</div><div class="v">' + b + '</div></div>'; }
+load();
+</script>
+</body>
+</html>
