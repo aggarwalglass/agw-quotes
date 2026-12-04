@@ -56,7 +56,7 @@ else:
             '<style>body{font:15px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;background:#f7f5f1;margin:0;color:#141414}header{background:#111;color:#fff;padding:12px 16px;font-weight:700}'
             'main{max-width:760px;margin:0 auto;padding:12px}.card{background:#fff;border:1px solid #e4e0d8;border-radius:12px;padding:14px;margin-bottom:12px}h2{margin:0 0 8px;font-size:17px}'
             '.ok{background:#e5f3e9;color:#1d7a3a;padding:8px 10px;border-radius:8px}.bad{background:#fdecea;color:#b3261e;padding:8px 10px;border-radius:8px}'
-            'table{width:100%;border-collapse:collapse;margin-top:8px}td,th{padding:5px 4px;border-bottom:1px solid #f0ece4;text-align:right}td:first-child,th:first-child{text-align:left}th{color:#6b6b6b;font-size:12px}'
+            'table{width:100%%;border-collapse:collapse;margin-top:8px}td,th{padding:5px 4px;border-bottom:1px solid #f0ece4;text-align:right}td:first-child,th:first-child{text-align:left}th{color:#6b6b6b;font-size:12px}'
             '.g{color:#1d7a3a}.r{color:#b3261e}.note{color:#6b6b6b;font-size:13px}</style></head><body><header>Field staff collection targets</header><main>'
             '<p class="note">From %s a bill for a client in Sunil\'s or Sandeep\'s area (whatever salesman name is on it) is stopped until that area\'s target is met. '
             'If a bill must go, open the draft bill and click "Ask owner to approve".</p>%s'
