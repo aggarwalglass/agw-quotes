@@ -41,7 +41,7 @@ else:
         rows = ''.join(['<tr><td>%s%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
             esc(r.get('date')), ' (start)' if r.get('start') else '', money(r.get('bills')) if r.get('bills') else '-', money(r.get('before')),
             ('-' if r.get('drop') is None else ('<span class="%s">%s</span>' % ('g' if r.get('met') else 'r', money(r.get('drop'))))))
-            for r in reversed(t.get('trips') or [])])
+            for r in (t.get('trips') or [])[::-1]])
         cards.append('<div class="card"><h2>%s area</h2>%s<table class="kv"><tr><td>%s</td><td>%s</td></tr><tr><td>Must come down by</td><td>%s</td></tr>'
                      '<tr><td><b>Target balance</b></td><td><b>%s</b></td></tr><tr><td>Balance now (clients owe)</td><td>%s</td></tr>%s</table>'
                      '<table class="t"><tr><th>Vehicle</th><th>Bills</th><th>Balance before</th><th>Came down</th></tr>%s</table></div>' % (
