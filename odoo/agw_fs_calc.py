@@ -58,8 +58,33 @@ def own_commercial(user):
 
 parties = own_commercial(u) if u else SU['res.partner']
 AML = SU['account.move.line']
-base = [('partner_id', 'child_of', parties.ids or [0]), ('parent_state', '=', 'posted'), ('account_id.account_type', 'in', LTYPES)]
+# posted lines + the 31-3-2026 opening entry even while it is in draft (Spectre / Kalra re-import it now and then;
+# ICP agw.fs.opening_move_ids, default 4623 "FY 2526 Import")
+OPEN_IDS = [int(x) for x in (ICP.get_param('agw.fs.opening_move_ids') or '4623').split(',') if x.strip().isdigit()] or [0]
+base = [('partner_id', 'child_of', parties.ids or [0]), ('account_id.account_type', 'in', LTYPES),
+        '|', ('parent_state', '=', 'posted'), '&', ('move_id', 'in', OPEN_IDS), ('parent_state', '=', 'draft')]
 data['parties'] = len(parties)
+pmap0 = {}
+for p0 in SU['res.partner'].with_context(active_test=False).search([('id', 'child_of', parties.ids or [0])]):
+    pmap0[p0.id] = p0.commercial_partner_id.id
+
+
+def dues(extra):
+    # Lakshay 4 Dec: balance = what his clients owe (debtors receivable) = sum of each client's balance when positive;
+    # advances (clients in minus) are not netted off.
+    per = {}
+    for partner, bal in AML._read_group(base + extra, ['partner_id'], ['balance:sum']):
+        if partner:
+            c = pmap0.get(partner.id, partner.id)
+            per[c] = per.get(c, 0.0) + (bal or 0.0)
+    tot = 0.0
+    n = 0
+    for v in per.values():
+        if v > 0.5:
+            tot += v
+            n += 1
+    return tot, n
+
 
 if u and part in ('target', 'both'):
     # vehicle days: look back 60 days before the trial start so there is always a "previous vehicle"
@@ -83,7 +108,7 @@ if u and part in ('target', 'both'):
     trips = []
     prev_bal = None
     for d in trip_days:
-        bal_before = sum(AML.search(base + [('date', '<', d)]).mapped('balance'))
+        bal_before = dues([('date', '<', d)])[0]
         row = {'date': d.strftime('%d/%m/%Y'), 'iso': d.strftime('%Y-%m-%d'), 'bills': round(days[d]['total'], 2), 'n': days[d]['n'],
                'vehicle': days[d]['veh'], 'before': round(bal_before, 2)}
         if prev_bal is not None:
@@ -91,7 +116,7 @@ if u and part in ('target', 'both'):
             row['met'] = (prev_bal - bal_before) >= TARGET.get(uid_, 0) - 0.5
         prev_bal = bal_before
         trips.append(row)
-    bal_now = sum(AML.search(base).mapped('balance'))
+    bal_now, owing_n = dues([])
     # receipt-app receipts not in the ledger yet
     REC = SU['x_agw_fr_receipt']
     pend = 0.0
@@ -113,7 +138,7 @@ if u and part in ('target', 'both'):
     required = (last['before'] - tgt) if last else None
     now_adj = bal_now - pend
     need = max(0.0, now_adj - required) if required is not None else 0.0
-    data['target'] = {'per_trip': tgt, 'balance_ledger': round(bal_now, 2), 'pending_app': round(pend, 2), 'pending_n': pend_n,
+    data['target'] = {'per_trip': tgt, 'balance_ledger': round(bal_now, 2), 'owing_clients': owing_n, 'pending_app': round(pend, 2), 'pending_n': pend_n,
                       'balance_now': round(now_adj, 2), 'last_trip': last, 'required': round(required, 2) if required is not None else None,
                       'need': round(need, 2), 'ok': need <= 0.5,
                       'trips': [t for t in trips if t['iso'] >= START.strftime('%Y-%m-%d')] or trips[-1:]}
