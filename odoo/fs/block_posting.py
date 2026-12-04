@@ -2,6 +2,19 @@
 # Sunil's or Sandeep's area (whatever salesman name is on the bill) is refused while that area's collection target
 # is not met, unless the owner approved the bill (x_fs_bill_ok). Same-day bills of an allowed vehicle pass.
 ICP = env['ir.config_parameter'].sudo()
+def fmtr(x):
+    v = int(round(x or 0))
+    s = '%d' % abs(v)
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            parts.insert(0, head)
+        s = ','.join(parts) + ',' + tail
+    return ('-' if v < 0 else '') + s
 aid = int(ICP.get_param('agw.fs.calc_action_id') or 0)
 uids = [int(x) for x in (ICP.get_param('agw.fr.user_ids') or '31,32').split(',') if x.strip().isdigit()]
 try:
@@ -24,4 +37,4 @@ if aid and today >= bf:
             if not c.get('ok'):
                 who = (a.get('name') or '').split(' ')[0].title()
                 raise UserError('Bill stopped: %s is in %s\'s area and Rs %s more must be collected there first (balance must come down by Rs %s since the last vehicle on %s).\n\nAsk the owner to approve: open this draft bill and click "Ask owner to approve".' % (
-                    cp.name, who, '{:,.0f}'.format(c.get('need') or 0), '{:,.0f}'.format(c.get('per_trip') or 0), (c.get('last') or {}).get('date', '')))
+                    cp.name, who, fmtr(c.get('need') or 0), fmtr(c.get('per_trip') or 0), (c.get('last') or {}).get('date', '')))
