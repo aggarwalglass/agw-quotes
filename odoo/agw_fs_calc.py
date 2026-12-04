@@ -86,11 +86,37 @@ def dues(extra):
     return tot, n
 
 
-if u and part in ('target', 'both'):
-    # vehicle days: look back 60 days before the trial start so there is always a "previous vehicle"
-    look = START - datetime.timedelta(days=60)
-    invs = SU['account.move'].search([('invoice_user_id', '=', uid_), ('move_type', '=', 'out_invoice'), ('state', '=', 'posted'),
-                                      ('invoice_date', '>=', look)], order='invoice_date asc, id asc')
+def pending_app(uid_x):
+    # his receipt-app receipts not in the books yet (counted at once; rejected = cancelled drops out)
+    tot = 0.0
+    n = 0
+    for r in SU['x_agw_fr_receipt'].search([('x_collector_id', '=', uid_x), ('x_state', 'in', ['with_collector', 'received', 'bank'])]):
+        if r.x_stline_id:
+            continue
+        if r.x_state == 'bank':
+            d0 = (r.x_signed_at or r.create_date).date()
+            hit = AML.search(base + [('partner_id', 'child_of', [r.x_partner_id.commercial_partner_id.id]), ('date', '>=', d0),
+                                     ('journal_id.type', 'in', ['bank', 'cash']), ('balance', '<=', -(r.x_amount - 1)),
+                                     ('balance', '>=', -(r.x_amount + 1))], limit=1)
+            if hit:
+                continue
+        tot += r.x_amount
+        n += 1
+    return tot, n
+
+
+if u and part in ('target', 'both', 'check'):
+    # 4 Dec 2026 19:40 (Lakshay): the chain starts from the balance at the end of ICP agw.fs.baseline_date (4 Dec);
+    # a vehicle = a day with bills to HIS CLIENTS (whatever salesman name is on the bill) that carry an e-way bill
+    # or total >= agw.fs.trip_min. Before every vehicle the balance must be <= balance before the previous vehicle
+    # (or the starting balance) - target. Bills for his clients are blocked from ICP agw.fs.block_from unless met.
+    BASE_D = pdate(ICP.get_param('agw.fs.baseline_date'), datetime.date(2026, 12, 4))
+    BLOCK_FROM = pdate(ICP.get_param('agw.fs.block_from'), datetime.date(2026, 12, 10))
+    tgt = TARGET.get(uid_, 0)
+    excl = [int(x) for x in (ctx.get('agw_exclude') or [])]
+    invs = SU['account.move'].search([('commercial_partner_id', 'in', parties.ids or [0]), ('move_type', '=', 'out_invoice'),
+                                      ('state', '=', 'posted'), ('invoice_date', '>', BASE_D), ('id', 'not in', excl or [0])],
+                                     order='invoice_date asc, id asc')
     days = {}
     for m in invs:
         d = m.invoice_date
@@ -105,43 +131,40 @@ if u and part in ('target', 'both'):
         except Exception:
             pass
     trip_days = sorted([d for d in days if days[d]['eway'] or days[d]['total'] >= TRIP_MIN])
-    trips = []
-    prev_bal = None
+    base_bal = dues([('date', '<=', BASE_D)])[0]
+    trips = [{'date': BASE_D.strftime('%d/%m/%Y'), 'iso': BASE_D.strftime('%Y-%m-%d'), 'start': True, 'bills': 0, 'n': 0, 'vehicle': '',
+              'before': round(base_bal, 2)}]
+    prev_bal = base_bal
     for d in trip_days:
         bal_before = dues([('date', '<', d)])[0]
-        row = {'date': d.strftime('%d/%m/%Y'), 'iso': d.strftime('%Y-%m-%d'), 'bills': round(days[d]['total'], 2), 'n': days[d]['n'],
-               'vehicle': days[d]['veh'], 'before': round(bal_before, 2)}
-        if prev_bal is not None:
-            row['drop'] = round(prev_bal - bal_before, 2)
-            row['met'] = (prev_bal - bal_before) >= TARGET.get(uid_, 0) - 0.5
+        trips.append({'date': d.strftime('%d/%m/%Y'), 'iso': d.strftime('%Y-%m-%d'), 'bills': round(days[d]['total'], 2), 'n': days[d]['n'],
+                      'vehicle': days[d]['veh'], 'before': round(bal_before, 2), 'drop': round(prev_bal - bal_before, 2),
+                      'met': (prev_bal - bal_before) >= tgt - 0.5})
         prev_bal = bal_before
-        trips.append(row)
-    bal_now, owing_n = dues([])
-    # receipt-app receipts not in the ledger yet
-    REC = SU['x_agw_fr_receipt']
-    pend = 0.0
-    pend_n = 0
-    for r in REC.search([('x_collector_id', '=', uid_), ('x_state', 'in', ['with_collector', 'received', 'bank'])]):
-        if r.x_stline_id:
-            continue
-        if r.x_state == 'bank':
-            d0 = (r.x_signed_at or r.create_date).date()
-            hit = AML.search(base + [('partner_id', 'child_of', [r.x_partner_id.commercial_partner_id.id]), ('date', '>=', d0),
-                                     ('journal_id.type', 'in', ['bank', 'cash']), ('balance', '<=', -(r.x_amount - 1)),
-                                     ('balance', '>=', -(r.x_amount + 1))], limit=1)
-            if hit:
-                continue
-        pend += r.x_amount
-        pend_n += 1
-    tgt = TARGET.get(uid_, 0)
-    last = trips[-1] if trips else None
-    required = (last['before'] - tgt) if last else None
-    now_adj = bal_now - pend
-    need = max(0.0, now_adj - required) if required is not None else 0.0
-    data['target'] = {'per_trip': tgt, 'balance_ledger': round(bal_now, 2), 'owing_clients': owing_n, 'pending_app': round(pend, 2), 'pending_n': pend_n,
-                      'balance_now': round(now_adj, 2), 'last_trip': last, 'required': round(required, 2) if required is not None else None,
-                      'need': round(need, 2), 'ok': need <= 0.5,
-                      'trips': [t for t in trips if t['iso'] >= START.strftime('%Y-%m-%d')] or trips[-1:]}
+    pend, pend_n = pending_app(uid_)
+    if part == 'check':
+        # may a bill dated D go? Same day as an already-made vehicle -> yes (same vehicle).
+        D = pdate(ctx.get('agw_date'), today)
+        prior = [t for t in trips if t['iso'] < D.strftime('%Y-%m-%d')]
+        last = prior[-1] if prior else trips[0]
+        same_day = D in days
+        bal = dues(['|', ('date', '<', D), '&', ('date', '=', D), ('move_id.move_type', 'not in', ['out_invoice'])])[0] - pend
+        required = last['before'] - tgt
+        need = max(0.0, bal - required)
+        data['check'] = {'date': D.strftime('%d/%m/%Y'), 'same_day': same_day, 'balance': round(bal, 2), 'required': round(required, 2),
+                         'last': last, 'need': round(need, 2), 'ok': same_day or need <= 0.5, 'blocking': D >= BLOCK_FROM,
+                         'block_from': BLOCK_FROM.strftime('%d/%m/%Y'), 'per_trip': tgt}
+    else:
+        bal_now, owing_n = dues([])
+        last = trips[-1]
+        required = last['before'] - tgt
+        now_adj = bal_now - pend
+        need = max(0.0, now_adj - required)
+        data['target'] = {'per_trip': tgt, 'balance_ledger': round(bal_now, 2), 'owing_clients': owing_n, 'pending_app': round(pend, 2),
+                          'pending_n': pend_n, 'balance_now': round(now_adj, 2), 'last_trip': last, 'required': round(required, 2),
+                          'need': round(need, 2), 'ok': need <= 0.5, 'trips': trips, 'start_date': BASE_D.strftime('%d/%m/%Y'),
+                          'start_balance': round(base_bal, 2), 'block_from': BLOCK_FROM.strftime('%d/%m/%Y'),
+                          'blocking_now': today >= BLOCK_FROM}
 
 if u and part in ('incentive', 'both'):
     mon = ctx.get('agw_month') or today.strftime('%Y-%m')
