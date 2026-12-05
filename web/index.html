@@ -281,17 +281,27 @@ function bxAddons(m){
     else { const ft = Math.round(num(v.ft)*100)/100; if(!ft) continue;
       lines.push({key:G.key, label:cleanLabel(G.row.desc || G.row.system), qty:ft, unit:"rft", rate:num(G.row.rate), amt:Math.round(ft*num(G.row.rate))}); }
   }
+  (m.extras || []).forEach((x, i) => { const q = num(x.q) || (String(x.name||"").trim() && num(x.rate) ? 1 : 0), rate = num(x.rate); if(!q || !rate) return;
+    lines.push({key:"X:" + i, label:String(x.name||"").trim() || "Other hardware", qty:q, unit:"Nos", rate, amt:Math.round(q*rate)}); });
   return {lines, amt: lines.reduce((a,l) => a + l.amt, 0)};
 }
-function bxAddonsHtml(m){ const groups = bxAddonGroups(); if(!groups.length) return "";
+function bxExtrasHtml(m){ const xs = m.extras || [];
+  return `<div class="row" style="margin-top:8px"><b>Other hardware</b><span class="note">Anything not in the list above (machine, floor spring, long handle …) at your own rate.</span></div>
+  ${xs.map((x, i) => `<div class="bxp">
+    <label class="f" style="grid-column:span 2">Item<input id="bxx-name-${i}" data-bxx="${i}:name" autocomplete="off" value="${esc(x.name)}" placeholder="e.g. 5 ft long handle with lock"></label>
+    <label class="f">Qty<input id="bxx-q-${i}" data-bxx="${i}:q" type="text" inputmode="numeric" autocomplete="off" value="${esc(x.q)}" placeholder="1"></label>
+    <label class="f">Rate (MRP)<input id="bxx-rate-${i}" data-bxx="${i}:rate" type="text" inputmode="decimal" autocomplete="off" value="${esc(x.rate)}"></label>
+    <button class="btn ghost danger" data-bxx-rm="${i}">Remove</button></div>`).join("")}
+  <div class="row"><button class="btn" id="bxxAdd">Add other hardware</button></div>`; }
+function bxAddonsHtml(m){ const groups = bxAddonGroups();
   const add = m.add || {}, wft = toMm(m.w, m.wu)/304.8, sug = wft ? ft1(wft) : "";
   const cell = G => { const v = add[G.key] || {}, id = "bxa-" + G.key.replace(/[^A-Za-z0-9]+/g, "-");
     if(G.kind === "acc"){ const first = G.opts[0], name = G.opts.length > 1 ? cleanLabel(first.desc).replace(/\s*\d+\s*mm$/i, "") : cleanLabel(first.desc || first.option);
       return `<label class="f">${esc(name)} (qty)<input id="${id}-q" data-bxa="${esc(G.key)}|q" type="text" inputmode="numeric" autocomplete="off" value="${esc(v.q || "")}" placeholder="0"></label>` +
-        (G.opts.length > 1 ? `<label class="f">${esc(name)} size<select id="${id}-o" data-bxa="${esc(G.key)}|opt">${G.opts.map(o => `<option value="${esc(o.option)}" ${v.opt === o.option ? "selected" : ""}>${esc(o.option)} · Rs. ${inr(num(o.mrp),0)}</option>`).join("")}</select></label>` : ""); }
+        (G.opts.length > 1 ? `<label class="f">${esc(name)} ${G.opts.every(o => /^\d+\s*MM$/i.test(o.option)) ? "size" : "finish"}<select id="${id}-o" data-bxa="${esc(G.key)}|opt">${G.opts.map(o => `<option value="${esc(o.option)}" ${v.opt === o.option ? "selected" : ""}>${esc(o.option)} · Rs. ${inr(num(o.mrp),0)}</option>`).join("")}</select></label>` : ""); }
     return `<label class="f">${esc(cleanLabel(G.row.desc || G.row.system))} (running ft)<input id="${id}-f" data-bxa="${esc(G.key)}|ft" type="text" inputmode="decimal" autocomplete="off" value="${esc(v.ft || "")}" placeholder="${sug ? "e.g. " + sug : "0"}"></label>`; };
   return `<div class="bxg"><div class="row"><b>Add-ons</b><span class="note">Added into this set's price, like the Vixor sheet. Leave blank if not needed.</span></div>
-  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">${groups.map(cell).join("")}</div></div>`;
+  ${groups.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">${groups.map(cell).join("")}</div>` : ""}${bxExtrasHtml(m)}</div>`;
 }
 
 /* ---------- drawing layout (divider counts) and reference photo ---------- */
@@ -313,6 +323,12 @@ async function shrinkPhoto(file){
     return {data:d, w:c.width, h:c.height};
   } finally { URL.revokeObjectURL(url); }
 }
+function bxPhotoHtml(m){ return `<div class="bxg"><div class="row"><b>Photo of your sketch</b><span class="note">Prints on the drawing sheet of the quote.</span></div>
+  <div class="row" style="margin-top:6px;gap:10px;align-items:center">
+    <label class="btn" for="bx-photo" style="cursor:pointer">${m.photo ? "Change photo" : "Take or choose photo"}</label>
+    <input id="bx-photo" type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0">
+    ${m.photo ? `<img src="${m.photo.data}" alt="Sketch photo" style="max-height:90px;max-width:140px;border-radius:6px;border:1px solid var(--line)"><button class="btn ghost danger" id="bx-photo-rm">Remove photo</button>` : `<span class="note">${state.bxPhotoMsg ? esc(state.bxPhotoMsg) : "Optional"}</span>`}
+  </div></div>`; }
 function bxDrawHtml(m){ const c = divCounts(m), opt = (n, sel) => Array.from({length:n+1}, (_, i) => `<option value="${i}" ${sel===i ? "selected" : ""}>${i}</option>`).join("");
   return `<div class="bxg"><div class="row"><b>Drawing &amp; photo</b><span class="note">Set the dividers so the drawing matches your design. Add a photo of your sketch to print with the quote.</span></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
@@ -331,7 +347,134 @@ function pdfPhoto(doc, ph, x, y, w, h){ try{ if(!ph || !ph.data) return; const k
 function drawDividers(doc, s, fx, fy, fw, fh, panels, lw){ const c = divCounts(s), pw = fw/panels.length; doc.setLineWidth(lw);
   for(let k=1;k<=c.h;k++){ const yy = fy + fh*k/(c.h+1); doc.line(fx, yy, fx+fw, yy); }
   for(let i=0;i<panels.length;i++) for(let k=1;k<=c.v;k++){ const xx = fx + pw*i + pw*k/(c.v+1); doc.line(xx, fy, xx, fy+fh); } }
-function bxRefreshOut(){ const r = bxQuote(state.bx), out = $("#bxOut"), add = $("#bxAdd"); if(out) out.innerHTML = bxOutHtml(state.bx, r); if(add) add.disabled = !!r.err; }
+
+/* ---------- combination: several units (doors, fixes, top fix ...) priced and drawn as one quote item ---------- */
+const blankUnit = (place) => ({label:"", sys:"", w:"", wu:"INCH", h:"", hu:"INCH", qty:1, parts:[], div:true, place:place || "side", vdiv:0, hdiv:0});
+const bxCalc = m => m.mode === "combo" ? bxComboQuote(m) : bxQuote(m);
+function unitName(u, i){ return String(u.label || "").trim() || `Unit ${i+1}`; }
+function bxComboQuote(m){
+  if(!state.prices) return {err:"Slim profile prices are not loaded yet."};
+  const units = m.units || [];
+  if(!units.length) return {err:"Add the first unit (for example the left fixed panel)."};
+  const out = [];
+  for(const [i,u] of units.entries()){
+    if(!u.sys) return {err:`Choose the system for ${unitName(u,i)}.`};
+    const r = bxQuote({range:m.range, colour:m.colour, sys:u.sys, w:u.w, wu:u.wu, h:u.h, hu:u.hu, qty:u.qty, parts:u.parts, div:u.div, add:{}});
+    if(r.err) return {err:`${unitName(u,i)}: ${r.err}`};
+    const n = num(u.qty) || 1;
+    out.push({i, u, r, n, total: Math.round(r.rate*n)});
+  }
+  const A = bxAddons(m), col = colourOf(m);
+  const unitsTotal = out.reduce((a,x) => a + x.total, 0), profileTotal = out.reduce((a,x) => a + (x.r.profileRate ?? x.r.rate)*x.n, 0);
+  const rate = unitsTotal + A.amt;
+  return {combo:true, units:out, addons: A.lines.length ? A : null, rate, profileRate: profileTotal, qty: num(m.comboQty) || 1, unit:"Set", colour: col ? col.name : ((state.prices && state.prices.finish) || "Brush Gold")};
+}
+function comboLayout(units){ // columns left to right; "above" stacks a unit on top of the previous column
+  const cols = [];
+  units.forEach((u, i) => { const wmm = toMm(u.w, u.wu) * (num(u.qty) || 1), hmm = String(u.h ?? "").trim()==="" ? (num(u.defH)||10)*304.8 : toMm(u.h, u.hu);
+    const e = {u, i, wmm, hmm};
+    if(u.place === "above" && cols.length) cols[cols.length-1].tops.push(e); else cols.push({bottom:e, tops:[]}); });
+  cols.forEach(c => { c.wmm = Math.max(c.bottom.wmm, ...c.tops.map(t => t.wmm)); c.hmm = c.bottom.hmm + c.tops.reduce((a,t) => a + t.hmm, 0); });
+  return {cols, wmm: cols.reduce((a,c) => a + c.wmm, 0), hmm: Math.max(0, ...cols.map(c => c.hmm))};
+}
+function bxComboItems(m){ const r = bxComboQuote(m); if(r.err) return null;
+  const brand = rangeBrand(m.range), wu = ((m.units[0]||{}).wu || "INCH"), L = comboLayout(m.units);
+  const toU = mm => { const f = {MM:1, CM:10, INCH:25.4, FT:304.8}[String(wu).toUpperCase()] || 25.4; return Math.round(mm/f*100)/100; };
+  const counts = {}; r.units.forEach(x => { const k = slim(x.u.sys).toLowerCase().replace(/ partition.*$/, " panel").replace("fix ", "fixed "); counts[k] = (counts[k]||0) + x.n; });
+  const title = String(m.title||"").trim() || Object.entries(counts).map(([k,n]) => `${n} ${k}${n>1 && !/s$/.test(k) ? "s" : ""}`).join(" + ");
+  const uTxt = r.units.map(x => { const g = x.r.glass ? " – " + x.r.glass.lines.map(l => l.desc ? `${l.glass} (${l.desc})` : l.glass).join(" + ") : "";
+    return `${x.i+1}) ${unitName(x.u, x.i)}: ${x.n > 1 ? x.n + " × " : ""}${slim(x.u.sys).toLowerCase()} ${x.u.w} x ${String(x.u.h??"").trim()==="" ? "std" : x.u.h} ${String(x.u.wu||"inch").toLowerCase()}${g}`; }).join("; ");
+  const A = r.addons, addTxt = A ? " Includes: " + A.lines.map(l => l.unit === "rft" ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " × " : ""}${l.label}`).join(", ") + "." : "";
+  const desc = `Overall size: ${toU(L.wmm)} x ${toU(L.hmm)} ${String(wu).toLowerCase()}. Colour: ${r.colour}. Units: ${uTxt}.${addTxt}`;
+  const units = r.units.map(x => ({label: unitName(x.u, x.i), system:x.u.sys, width:x.u.w, widthUnit:x.u.wu, height:x.u.h, heightUnit:x.u.hu, qty:x.n, place:x.i===0 ? "side" : x.u.place, vdiv:divCounts(x.u).v, hdiv:divCounts(x.u).h, defH: num((state.prices||{}).defaultHeightFt) || 10, glass: x.r.glass ? x.r.glass.lines : [], rate:x.r.rate, total:x.total}));
+  return [{name: `${brand} slim profile combination: ${title}`, desc, hsn:"", qty:r.qty, unit:"Set", rate:r.rate, disc:0, gst:18,
+    slim:{combo:true, system:"COMBINATION", width:String(toU(L.wmm)), widthUnit:wu, height:String(toU(L.hmm)), heightUnit:wu, colour:r.colour, room:String(m.room||"").trim(), range:m.range || "imported", units, addons: A ? A.lines : [], photo: m.photo || null, profileRate:r.profileRate, glass:[]}}];
+}
+function bxComboOutHtml(m, r){
+  if(r.err) return `<div class="row bx-out"><span class="bx-err">${esc(r.err)}</span></div>`;
+  return r.units.map(x => `<div class="row bx-out"><span style="min-width:0">${esc(unitName(x.u, x.i))} · ${esc(slim(x.u.sys))}<br><span class="note">${esc(x.r.text)} · priced as ${esc(x.r.priced)}${x.r.glass ? " · with glass" : ""}${x.n > 1 ? ` · ${x.n} × Rs. ${inr(x.r.rate,0)}` : ""}</span></span><span class="spacer"></span><b>Rs. ${inr(x.total,0)}</b></div>`).join("")
+    + (r.addons ? r.addons.lines.map(l => `<div class="row bx-out"><span class="note" style="min-width:0">${esc(l.label)} · ${qtyTxt(l.qty)} ${l.unit} × Rs. ${inr(l.rate,0)}</span><span class="spacer"></span><span>Rs. ${inr(l.amt,0)}</span></div>`).join("") : "")
+    + `<div class="row bx-out"><span>Price for the whole combination (one set)</span><span class="spacer"></span><b>Rs. ${inr(r.rate,0)}</b></div>`
+    + (gate.isAdmin && costDisc(m) ? `<div class="row bx-out"><span class="note">Our cost (owner only): profile ${costDisc(m)}% off MRP, GST extra</span><span class="spacer"></span><span class="note">Rs. ${inr(Math.round(r.profileRate*(1-costDisc(m)/100)),0)}</span></div>` : "");
+}
+function bxComboHtml(m){
+  const P = state.prices, systems = (P.systems||[]).map(x => x.name), units = m.units || [];
+  const unitSel = (id, key, v) => `<select id="${id}" data-bu="${key}">${BX_UNITS.map(u=>`<option ${v===u?"selected":""}>${u}</option>`).join("")}</select>`;
+  const gopts = sel => state.glass.map(g=>`<option value="${esc(g.name)}" ${sel===g.name?"selected":""}>${esc(g.name)}</option>`).join("");
+  const opt = (n, sel) => Array.from({length:n+1}, (_, k) => `<option value="${k}" ${num(sel)===k ? "selected" : ""}>${k}</option>`).join("");
+  return `<div class="bxg"><div class="row"><b>Units in this combination</b><span class="note">Add each part in order from left to right. Use "On top of the previous unit" for a fixed panel above doors.</span></div>
+  ${units.map((u, i) => `<div class="bxg" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px">
+    <div class="row"><b>${esc(unitName(u, i))}</b><span class="spacer"></span><button class="btn ghost danger" data-bu-rm="${i}">Remove unit</button></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr))">
+      <label class="f">Name<input id="bu-label-${i}" data-bu="${i}:label" autocomplete="off" value="${esc(u.label)}" placeholder="e.g. Left fix, Doors, Top fix"></label>
+      <label class="f" style="grid-column:span 2">System<select id="bu-sys-${i}" data-bu="${i}:sys"><option value="">Choose</option>${systems.map(x => `<option ${u.sys===x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+      <label class="f">Width (each)<input id="bu-w-${i}" data-bu="${i}:w" type="text" inputmode="decimal" autocomplete="off" value="${esc(u.w)}"></label>
+      <label class="f">Unit${unitSel(`bu-wu-${i}`, `${i}:wu`, u.wu)}</label>
+      <label class="f">Height<input id="bu-h-${i}" data-bu="${i}:h" type="text" inputmode="decimal" autocomplete="off" value="${esc(u.h)}"></label>
+      <label class="f">Unit${unitSel(`bu-hu-${i}`, `${i}:hu`, u.hu)}</label>
+      <label class="f">Qty<input id="bu-qty-${i}" data-bu="${i}:qty" type="text" inputmode="numeric" autocomplete="off" value="${esc(u.qty)}"></label>
+      ${i > 0 ? `<label class="f" style="grid-column:span 2">Position<select id="bu-place-${i}" data-bu="${i}:place"><option value="side" ${u.place!=="above" ? "selected" : ""}>Next to the previous unit</option><option value="above" ${u.place==="above" ? "selected" : ""}>On top of the previous unit</option></select></label>` : ""}
+      <label class="f">Vertical dividers<select id="bu-vdiv-${i}" data-bu="${i}:vdiv">${opt(6, u.vdiv)}</select></label>
+      <label class="f">Horizontal dividers<select id="bu-hdiv-${i}" data-bu="${i}:hdiv">${opt(8, u.hdiv)}</select></label>
+    </div>
+    <div class="row" style="margin-top:6px"><span class="note">Glass for this unit (sq ft per piece)</span><span class="spacer"></span><button class="btn" data-bug-add="${i}">${(u.parts||[]).length ? "Add glass part" : "Add glass"}</button></div>
+    ${(u.parts||[]).map((p, j) => { const g = state.glass.find(x => x.name===p.glass); return `<div class="bxp">
+      <label class="f">Glass<select id="bug-glass-${i}-${j}" data-bug="${i}:${j}:glass"><option value="">Choose glass</option>${gopts(p.glass)}</select></label>
+      <label class="f">Sq ft<input id="bug-sqft-${i}-${j}" data-bug="${i}:${j}:sqft" type="text" inputmode="decimal" autocomplete="off" value="${esc(p.sqft)}"></label>
+      <label class="f">Rate / sq ft<input id="bug-rate-${i}-${j}" data-bug="${i}:${j}:rate" type="text" inputmode="decimal" autocomplete="off" value="${esc(p.rate)}" placeholder="${g && num(g.rate) ? inr(num(g.rate),0) : "enter rate"}"></label>
+      <button class="btn ghost danger" data-bug-rm="${i}:${j}">Remove</button>
+      <label class="f" style="grid-column:1/-1">Description<input id="bug-desc-${i}-${j}" data-bug="${i}:${j}:desc" autocomplete="off" value="${esc(p.desc)}" placeholder="${esc((g && g.desc) || "e.g. 8 mm clear toughened")}"></label></div>`; }).join("")}
+  </div>`).join("")}
+  <div class="row" style="margin-top:8px"><button class="btn primary" id="buAdd">Add unit</button></div></div>`;
+}
+function drawCombo(doc, s, x, y, w, h, big){
+  try{
+    const units = (s.units || []).map(u => ({...u, w:u.width, wu:u.widthUnit, h:u.height, hu:u.heightUnit}));
+    const L = comboLayout(units); if(!L.wmm || !L.hmm) return;
+    const padL = big ? 16 : 5, padB = big ? 16 : 5, padT = big ? 6 : 1;
+    const aw = w - padL - (big ? 10 : 1), ah = h - padB - padT;
+    const k = Math.min(aw / L.wmm, ah / L.hmm), fw = L.wmm*k, fh = L.hmm*k;
+    const fx = x + padL + (aw - fw)/2, fy = y + padT + (ah - fh), base = fy + fh;
+    const pc = big ? profileRgb(s.colour) : [55,60,66], txt = big ? PX.ink : [55,60,66];
+    const drawUnit = (e, ux, uyTop) => {
+      const u = e.u, n = num(u.qty) || 1, uw = e.wmm*k, uh = e.hmm*k, pw = uw/n, sys = String(u.system||u.sys||"").toUpperCase();
+      const lines = Array.isArray(u.glass) ? u.glass : [], totH = lines.reduce((a,l) => a + num(l.hft), 0);
+      let gy = uyTop; const bands = lines.length && totH ? lines.map(l => ({l, hh: uh*num(l.hft)/totH})) : [{l:null, hh:uh}];
+      bands.forEach(b => { const t = glassTint(b.l ? b.l.glass : ""); doc.setFillColor(...t.fill); doc.rect(ux, gy, uw, b.hh, "F");
+        if(b.l && /flut|reed/i.test(b.l.glass)){ doc.setDrawColor(...t.line); doc.setLineWidth(0.1); for(let xx = ux+1; xx < ux+uw-0.3; xx += big ? 1.5 : 0.9) doc.line(xx, gy+0.2, xx, gy+b.hh-0.2); }
+        if(b.l && /fabric|mesh/i.test(b.l.glass)){ doc.setDrawColor(...t.line); doc.setLineWidth(0.1); for(let yy = gy+1; yy < gy+b.hh-0.2; yy += big ? 2 : 1) doc.line(ux+0.2, yy, ux+uw-0.2, yy); }
+        b.y = gy; gy += b.hh; });
+      doc.setDrawColor(...pc); doc.setLineWidth(big ? 0.7 : 0.35); bands.slice(0,-1).forEach(b => doc.line(ux, b.y+b.hh, ux+uw, b.y+b.hh));
+      for(let i=1;i<n;i++) doc.line(ux+pw*i, uyTop, ux+pw*i, uyTop+uh);
+      drawDividers(doc, u, ux, uyTop, uw, uh, Array.from({length:n}, () => "F"), big ? 0.6 : 0.3);
+      doc.setLineWidth(big ? 1.2 : 0.6); doc.rect(ux, uyTop, uw, uh, "S");
+      if(/SWING/.test(sys)){ doc.setDrawColor(...(big ? PX.mute : [110,110,110])); doc.setLineDashPattern([big ? 1.2 : 0.7, big ? 0.9 : 0.5], 0); doc.setLineWidth(0.25);
+        for(let i=0;i<n;i++){ const left = n === 2 ? i === 0 : true, ax = ux + pw*i, bx = ax + pw; if(left){ doc.line(bx, uyTop, ax, uyTop+uh/2); doc.line(ax, uyTop+uh/2, bx, uyTop+uh); } else { doc.line(ax, uyTop, bx, uyTop+uh/2); doc.line(bx, uyTop+uh/2, ax, uyTop+uh); } }
+        doc.setLineDashPattern([], 0); }
+      doc.setFont("helvetica","bold"); doc.setFontSize(big ? 6.4 : 4.6); doc.setTextColor(...txt);
+      const lab = /SWING/.test(sys) ? (n > 1 ? `${n} SWING DOORS` : "SWING DOOR") : /SLID|SYNCHRO|\+/.test(sys) ? "SLIDING" : "FIXED";
+      if(uh > (big ? 6 : 3.5)) doc.text(lab, ux + uw/2, uyTop + Math.min(uh/2, big ? 7 : 4) + 1, {align:"center"});
+      if(big){ bands.forEach(b => { if(!b.l || b.hh < 6) return; const t = glassTint(b.l.glass); doc.setFont("helvetica","normal"); doc.setFontSize(5.4); doc.setTextColor(...t.text);
+        doc.text(doc.splitTextToSize(String(b.l.desc || b.l.glass).toUpperCase(), Math.max(14, uw-4)).slice(0,2), ux + uw/2, b.y + b.hh/2 + (b === bands[0] && uh > 20 ? 4 : 1), {align:"center"}); }); }
+      if(big){ doc.setFont("helvetica","normal"); doc.setFontSize(5.6); doc.setTextColor(...PX.mute); const ut = String(u.wu||"inch").toLowerCase();
+        doc.text(`${n > 1 ? n + " x " : ""}${u.w} ${ut}`, ux + uw/2, uyTop + uh - 1.5, {align:"center"}); }
+    };
+    let cx = fx;
+    L.cols.forEach(c => { const cw = c.wmm*k; let top = base - c.bottom.hmm*k;
+      drawUnit(c.bottom, cx + (cw - c.bottom.wmm*k)/2, top);
+      c.tops.forEach(t => { top -= t.hmm*k; drawUnit(t, cx + (cw - t.wmm*k)/2, top); });
+      cx += cw; });
+    // overall dimensions
+    const unit = String((units[0]||{}).wu || "inch").toLowerCase(), f = {mm:1, cm:10, inch:25.4, ft:304.8}[unit] || 25.4, fmt = mm => String(Math.round(mm/f*100)/100);
+    doc.setDrawColor(...txt); doc.setLineWidth(0.18); const by = base + (big ? 8 : 3.2);
+    doc.line(fx, by, fx+fw, by); doc.line(fx, by-1, fx, by+1); doc.line(fx+fw, by-1, fx+fw, by+1);
+    doc.setFont("helvetica", big ? "bold" : "normal"); doc.setFontSize(big ? 8 : 5.6); doc.setTextColor(...txt);
+    doc.text(`${fmt(L.wmm)} ${unit}${big ? `  (${nIN(L.wmm)} mm)` : ""}`, fx + fw/2, by + (big ? 4 : 2.6), {align:"center"});
+    const lx = fx - (big ? 8 : 2.4); doc.line(lx, base, lx, base - fh); doc.line(lx-1, base, lx+1, base); doc.line(lx-1, base-fh, lx+1, base-fh);
+    const ht = `${fmt(L.hmm)} ${unit}${big ? `  (${nIN(L.hmm)} mm)` : ""}`; doc.text(ht, lx - 1.2, base - fh/2 + doc.getTextWidth(ht)/2, {angle:90});
+  }catch(e){ /* drawing problems never stop the PDF */ }
+}
+function bxRefreshOut(){ const r = bxCalc(state.bx), out = $("#bxOut"), add = $("#bxAdd"); if(out) out.innerHTML = state.bx.mode === "combo" ? bxComboOutHtml(state.bx, r) : bxOutHtml(state.bx, r); if(add) add.disabled = !!r.err; }
 function bxGlassHtml(m){ const parts = m.parts||[], hu = (m.hu||"FT").toLowerCase();
   const opts = sel => state.glass.map(g=>`<option value="${esc(g.name)}" ${sel===g.name?"selected":""}>${esc(g.name)}</option>`).join("");
   return `<div class="bxg"><div class="row"><b>Glass</b><span class="note">${parts.length ? "For each part enter the glass area in sq ft per set, the rate per sq ft and a description." : "No glass on this item yet."}</span><span class="spacer"></span><button class="btn" id="bxAddPart">${parts.length ? "Add another part" : "Add glass"}</button></div>
@@ -354,6 +497,16 @@ function bxItems(m){ const r = bxQuote(m); if(r.err) return null;
 function bxEditor(){ const m = state.bx;
   const rangeSel = `<label class="f" style="grid-column:1/-1">Range<select id="bx-range" data-bx="range">${RANGES.map(R => `<option value="${R.id}" ${(m.range||"imported")===R.id ? "selected" : ""} ${state.priceDocs[R.id] ? "" : "disabled"}>${R.label}${state.priceDocs[R.id] ? "" : " (prices coming soon)"}</option>`).join("")}</select></label>`;
   if(!state.prices) return `<div class="bx" id="bxPanel"><div class="row"><h2 style="margin:0">Add slim profile system</h2><span class="spacer"></span><button class="btn ghost" id="bxClose">Close</button></div><div class="grid">${rangeSel}</div><p class="note">${esc(rangeLabel(m.range))} prices are not loaded yet. Pick another range.</p></div>`;
+  const modeSel = `<label class="f" style="grid-column:1/-1">Type<select id="bx-mode" data-bx="mode"><option value="single" ${m.mode!=="combo" ? "selected" : ""}>Single system</option><option value="combo" ${m.mode==="combo" ? "selected" : ""}>Combination: doors + fixed panels in one item</option></select></label>`;
+  if(m.mode === "combo"){ const P = state.prices, rc = bxComboQuote(m);
+    const colourSel = `<label class="f">Profile colour<select id="bx-colour" data-bx="colour">${state.colours.length ? state.colours.map(c=>`<option value="${esc(c.name)}" ${m.colour===c.name?"selected":""}>${esc(c.name)}</option>`).join("") : `<option value="">${esc((P && P.finish) || "Brush Gold")}</option>`}</select></label>`;
+    return `<div class="bx" id="bxPanel"><div class="row"><h2 style="margin:0">Add slim profile system</h2><span class="spacer"></span><button class="btn ghost" id="bxClose">Close</button></div>
+    <div class="grid">${rangeSel}${modeSel}${colourSel}
+      <label class="f">Room / area<input id="bx-room" data-bx="room" autocomplete="off" value="${esc(m.room||"")}" placeholder="e.g. Lobby"></label>
+      <label class="f" style="grid-column:1/-1">Name on quote (optional)<input id="bx-title" data-bx="title" autocomplete="off" value="${esc(m.title||"")}" placeholder="Filled in automatically, e.g. 2 swing doors + 3 fixed panels"></label></div>
+    ${bxComboHtml(m)}${bxAddonsHtml(m)}${bxPhotoHtml(m)}
+    <div id="bxOut">${bxComboOutHtml(m, rc)}</div>
+    <div class="row"><span class="note">MRP before discount and GST. All units and add-ons go into the quote as one item.</span><span class="spacer"></span><button class="btn primary" id="bxAdd" ${rc.err?"disabled":""}>Add to quote</button></div></div>`; }
   const r = bxQuote(m), sys = bxSystems(), P = state.prices;
   const isRft = (P.rft||[]).some(x=>x.system===m.sys), isAcc = (P.acc||[]).some(x=>x.system===m.sys), isHandle = m.sys==="HANDLE";
   const isSys = !!m.sys && !isRft && !isAcc;
@@ -363,6 +516,7 @@ function bxEditor(){ const m = state.bx;
   return `<div class="bx" id="bxPanel"><div class="row"><h2 style="margin:0">Add slim profile system</h2><span class="spacer"></span><button class="btn ghost" id="bxClose">Close</button></div>
   <div class="grid">
    ${rangeSel}
+   ${modeSel}
    <label class="f" style="grid-column:1/-1">System<select id="bx-sys" data-bx="sys"><option value="">Choose a system or accessory</option>${sys.map(s=>`<option ${m.sys===s?"selected":""}>${esc(s)}</option>`).join("")}</select></label>
    ${isAcc && !isHandle ? "" : `<label class="f">${isRft?"Running length":isHandle?"Handle length":"Width"}<input id="bx-w" data-bx="w" type="text" inputmode="decimal" autocomplete="off" value="${esc(m.w)}"></label>
    <label class="f">Unit${unitSel("bx-wu","wu",m.wu)}</label>`}
@@ -1072,6 +1226,7 @@ function bind(){
   document.querySelectorAll("[data-bx]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => {
     const k = el.dataset.bx; state.bx[k] = el.value;
     if(k==="range" && state.prices && !bxSystems().includes(state.bx.sys)) state.bx.sys = "";
+    if(k==="mode" && el.value==="combo" && !(state.bx.units||[]).length) state.bx.units = [blankUnit()];
     if((k==="vdiv" || k==="hdiv" || ((k==="w" || k==="h") && state.bx.divAuto)) && state.prices && (state.prices.rft||[]).some(x => x.system==="DIVIDER")){
       const cur = ((state.bx.add||{})["RFT:DIVIDER"]||{}).ft;
       if(!cur || state.bx.divAuto){ const sug = divSuggestRft(state.bx); state.bx.add = state.bx.add || {}; state.bx.add["RFT:DIVIDER"] = {...(state.bx.add["RFT:DIVIDER"]||{}), ft: sug ? String(sug) : ""}; state.bx.divAuto = true;
@@ -1082,6 +1237,16 @@ function bind(){
     if(out) out.innerHTML = bxOutHtml(state.bx, r);
     if(add) add.disabled = !!r.err;
   }));
+  document.querySelectorAll("[data-bu]").forEach(el => el.addEventListener(el.tagName==="SELECT" ? "change" : "input", () => {
+    const [i, k] = el.dataset.bu.split(":"); state.bx.units[+i][k] = el.value;
+    if(el.tagName==="SELECT" || k==="label"){ if(el.tagName==="SELECT") rerenderKeep(el.id); else bxRefreshOut(); return; } bxRefreshOut(); }));
+  document.querySelectorAll("[data-bug]").forEach(el => el.addEventListener(el.tagName==="SELECT" ? "change" : "input", () => {
+    const [i, j, k] = el.dataset.bug.split(":"); state.bx.units[+i].parts[+j][k] = el.value;
+    if(el.tagName==="SELECT"){ rerenderKeep(el.id); return; } bxRefreshOut(); }));
+  document.querySelectorAll("[data-bug-add]").forEach(b => b.addEventListener("click", () => { const u = state.bx.units[+b.dataset.bugAdd]; u.parts = u.parts || []; u.parts.push({glass:"", sqft:"", rate:"", desc:""}); render(); }));
+  document.querySelectorAll("[data-bug-rm]").forEach(b => b.addEventListener("click", () => { const [i, j] = b.dataset.bugRm.split(":"); state.bx.units[+i].parts.splice(+j, 1); render(); }));
+  document.querySelectorAll("[data-bu-rm]").forEach(b => b.addEventListener("click", () => { state.bx.units.splice(+b.dataset.buRm, 1); render(); }));
+  on("buAdd","click", () => { state.bx.units = state.bx.units || []; const last = state.bx.units[state.bx.units.length-1]; const u = blankUnit("side"); if(last){ u.wu = last.wu; u.hu = last.hu; } state.bx.units.push(u); render(); const el = $(`#bu-label-${state.bx.units.length-1}`); el && el.focus(); });
   on("bxAddPart","click", () => { if(!state.bx.parts) state.bx.parts = []; state.bx.parts.push({glass:"", sqft:"", rate:"", desc:""}); render(); const s = $(`#bxp-glass-${state.bx.parts.length-1}`); s && s.focus(); });
   document.querySelectorAll("[data-bxp-rm]").forEach(b => b.addEventListener("click", () => { state.bx.parts.splice(+b.dataset.bxpRm,1); render(); }));
   on("bx-div","change", e => { state.bx.div = e.target.checked; bxRefreshOut(); });
@@ -1090,6 +1255,9 @@ function bind(){
     try{ state.bx.photo = await shrinkPhoto(f); state.bxPhotoMsg = ""; }catch(err){ state.bxPhotoMsg = "Couldn't add that photo: " + (err.message||err); }
     rerenderKeep("bx-photo"); });
   on("bx-photo-rm","click", () => { state.bx.photo = null; rerenderKeep("bx-photo"); });
+  document.querySelectorAll("[data-bxx]").forEach(el => el.addEventListener("input", () => { const [i, k] = el.dataset.bxx.split(":"); state.bx.extras[+i][k] = el.value; bxRefreshOut(); }));
+  document.querySelectorAll("[data-bxx-rm]").forEach(b => b.addEventListener("click", () => { state.bx.extras.splice(+b.dataset.bxxRm, 1); render(); }));
+  on("bxxAdd","click", () => { state.bx.extras = state.bx.extras || []; state.bx.extras.push({name:"", q:"1", rate:""}); render(); const el = $(`#bxx-name-${state.bx.extras.length-1}`); el && el.focus(); });
   document.querySelectorAll("[data-bxa]").forEach(el => el.addEventListener(el.tagName==="SELECT" ? "change" : "input", () => {
     const [key, f] = el.dataset.bxa.split("|"); if(key==="RFT:DIVIDER") state.bx.divAuto = false; if(!state.bx.add) state.bx.add = {}; if(!state.bx.add[key]) state.bx.add[key] = {};
     state.bx.add[key][f] = el.value; bxRefreshOut(); }));
@@ -1097,10 +1265,10 @@ function bind(){
     const [i,k] = el.dataset.bxp.split(":"); state.bx.parts[+i][k] = el.value;
     if(el.tagName==="SELECT"){ rerenderKeep(el.id); return; }
     bxRefreshOut(); }));
-  on("bxAdd","click", () => { const its = bxItems(state.bx); if(!its) return;
+  on("bxAdd","click", () => { const its = state.bx.mode === "combo" ? bxComboItems(state.bx) : bxItems(state.bx); if(!its) return;
     const only = q.items.length===1 ? q.items[0] : null;
     if(only && !String(only.name||"").trim() && !num(only.rate)) q.items.splice(0,1,...its); else q.items.push(...its);
-    state.dirty = true; state.bx = {...state.bx, w:"", h:"", qty:1, room:"", add:{}, vdiv:0, hdiv:0, photo:null, divAuto:false}; render(); toast(its.length>1 ? "Added system and glass" : "Added to quote"); });
+    state.dirty = true; state.bx = {...state.bx, w:"", h:"", qty:1, room:"", add:{}, extras:[], vdiv:0, hdiv:0, photo:null, divAuto:false, units: state.bx.mode === "combo" ? [blankUnit()] : state.bx.units, title:""}; render(); toast(its.length>1 ? "Added system and glass" : "Added to quote"); });
   on("back","click", () => setView("quotes"));
   on("save","click", () => saveQuote());
   on("pdf","click", makePdf);
@@ -1172,6 +1340,7 @@ async function saveQuote(){
 
 /* ---------- PDF ---------- */
 function drawSystem(doc, it, x, y, w, h){
+  if((it.slim||{}).combo) return drawCombo(doc, it.slim, x, y, w, h, false);
   try{
     const s = it.slim || it.blandox || {}; const sys = String(s.system||"").toUpperCase();
     const P = state.prices || {};
@@ -1335,14 +1504,25 @@ function pxCard(doc, x, no, y0, gOn){
   let tl = doc.splitTextToSize(it.name||"", tw); if(tl.length>2){ tfs = 11.5; doc.setFontSize(tfs); tl = doc.splitTextToSize(it.name||"", tw).slice(0,3); }
   doc.text(tl, tx, y); y += (tl.length-1)*tfs*0.42 + 4;
   doc.setDrawColor(...PX.rule); doc.setLineWidth(0.25); doc.line(tx, y, tx+tw, y); y += 6.5;
-  const field = (label, val, sub) => { if(!val) return;
-    doc.setFont("helvetica","bold"); doc.setFontSize(6.3); doc.setTextColor(...PX.gold); doc.text(label, tx, y); y += 3.9;
-    doc.setFont("helvetica","normal"); doc.setFontSize(8.8); doc.setTextColor(...PX.ink);
-    const ls = (Array.isArray(val) ? val : [val]).flatMap(v => doc.splitTextToSize(v, tw)).slice(0,4); doc.text(ls, tx, y); y += (ls.length-1)*3.9;
-    if(sub){ y += 3.8; doc.setFontSize(7.5); doc.setTextColor(...PX.mute); doc.text(sub, tx, y); }
-    y += 5.2; };
-  field("SYSTEM", (s.range ? rangeBrand(s.range) + " · " : "") + slim(s.system||""));
-  field("SIZE", d.entered, d.mmTxt);
+  const fs = s.combo ? 7.6 : 8.8, lh = s.combo ? 3.3 : 3.9, gap = s.combo ? 4.3 : 5.2, yMax = y0 + ch - 23;
+  const field = (label, val, sub) => { if(!val || y > yMax - 3) return;
+    doc.setFont("helvetica","bold"); doc.setFontSize(6.3); doc.setTextColor(...PX.gold); doc.text(label, tx, y); y += lh;
+    doc.setFont("helvetica","normal"); doc.setFontSize(fs); doc.setTextColor(...PX.ink);
+    const room = Math.max(1, Math.floor((yMax - y)/lh) + 1);
+    let ls = (Array.isArray(val) ? val : [val]).flatMap(v => doc.splitTextToSize(v, tw));
+    const lim = Math.min(s.combo ? 5 : 4, room); if(ls.length > lim){ ls = ls.slice(0, lim); ls[lim-1] = ls[lim-1].replace(/.{0,3}$/, "..."); }
+    doc.text(ls, tx, y); y += (ls.length-1)*lh;
+    if(sub){ y += 3.6; doc.setFontSize(7.2); doc.setTextColor(...PX.mute); doc.text(sub, tx, y); }
+    y += gap; };
+  field("SYSTEM", (s.range ? rangeBrand(s.range) + " · " : "") + (s.combo ? "Combination" : slim(s.system||"")));
+  field(s.combo ? "OVERALL SIZE" : "SIZE", d.entered, d.mmTxt);
+  if(s.combo){
+    field("UNITS", (s.units||[]).map((u,i) => `${u.label}: ${u.qty > 1 ? u.qty + " x " : ""}${u.width} x ${String(u.height??"").trim()==="" ? "std" : u.height}`).join(", "));
+    const gs = [...new Set((s.units||[]).flatMap(u => (u.glass||[]).map(l => l.desc ? `${l.glass} - ${l.desc}` : l.glass)))];
+    field("PROFILE", colour); field("GLASS", gs.length ? gs.join(", ") : "Glass not included");
+    if(Array.isArray(s.addons) && s.addons.length) field("HARDWARE", s.addons.map(l => l.unit === "rft" ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " x " : ""}${l.label}`).join(", "));
+    if(s.room) field("ROOM / AREA", s.room);
+  } else {
   field("QUANTITY", it.unit==="Set" || !it.unit ? `${num(it.qty)} identical set${num(it.qty)>1?"s":""}` : `${num(it.qty)} ${it.unit}`);
   field("PROFILE", colour);
   const gl = Array.isArray(s.glass) && s.glass.length ? s.glass.map((l,i) => `${s.glass.length>1 ? (i+1)+". " : ""}${l.glass}${l.desc ? " - "+l.desc : ""}`) : ["Glass not included"];
@@ -1350,6 +1530,7 @@ function pxCard(doc, x, no, y0, gOn){
   { const dc = divCounts(s); if(dc.v || dc.h) field("LAYOUT", [dc.v ? `${dc.v} vertical divider${dc.v>1?"s":""} per panel` : "", dc.h ? `${dc.h} horizontal` : ""].filter(Boolean).join(", ") + (s.photo && s.photo.data ? " (photo on drawing sheet)" : "")); else if(s.photo && s.photo.data) field("LAYOUT", "As per photo on drawing sheet"); }
   if(Array.isArray(s.addons) && s.addons.length) field("ADD-ONS", s.addons.map(l => l.unit === "rft" ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " x " : ""}${l.label}`).join(", "));
   if(s.room) field("ROOM / AREA", s.room);
+  }
   const py = y0 + ch - 20;
   doc.setDrawColor(...PX.rule); doc.line(tx, py, tx+tw, py);
   doc.setFont("helvetica","normal"); doc.setFontSize(7.2); doc.setTextColor(...PX.mute); doc.text(gOn ? "PRICE (BEFORE GST)" : "PRICE", tx, py+5.5);
@@ -1358,6 +1539,7 @@ function pxCard(doc, x, no, y0, gOn){
 }
 
 function drawElevation(doc, it, x, y, w, h){
+  if((it.slim||{}).combo) return drawCombo(doc, it.slim, x, y, w, h, true);
   try{
     const d = slimDims(it), s = d.s, sys = String(s.system||"").toUpperCase();
     const panels = SYS_LAYOUTS[sys] || ["F"], hasTrack = sys==="FIX PARTITION WITH TRACK" || panels.some(p => p[0]==="S");
