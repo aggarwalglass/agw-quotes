@@ -83,7 +83,9 @@ for key, title0 in TITLES:
         pics.append((title, len(allrows), gs, img, key))
 pids = env.context.get('agw_partner_ids') or [int(x) for x in (ICP.get_param('agw.stock.wa_partner_ids') or '').split(',') if x.strip().isdigit()]
 LINE = {'CLEAR': 'Glass Clear Stock', 'BLACK': 'Glass Black / Brown Stock', 'MIRROR': 'Glass Mirror Stock'}
-tpl = SU['whatsapp.template'].search([('template_name', '=', 'agw_stock_list_daily'), ('status', '=', 'approved')], limit=1)
+# only a template Meta keeps as UTILITY: marketing ones get blocked by WhatsApp's frequency cap (error 131049)
+tpl = SU['whatsapp.template'].search([('template_name', 'in', ['agw_stock_order_booking', 'agw_stock_list_daily']), ('status', '=', 'approved'),
+                                      ('template_type', '=', 'utility')], order='id desc', limit=1)
 sent = []
 if tpl and not env.context.get('agw_no_send'):
     for p in SU['res.partner'].browse(pids):
