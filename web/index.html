@@ -703,18 +703,22 @@ function viewSales(){
   const S = state.sales || (state.sales = {rows:null, err:"", busy:false, staffId:"", q:"", at:0});
   if(!S.rows && !S.busy) setTimeout(() => loadSales(false), 0);
   const s = (S.q || "").toLowerCase();
-  const rows = (S.rows || []).filter(o => !s || [o.so, o.ref, o.client].join(" ").toLowerCase().includes(s));
+  const spName = n => String(n || "").replace(/\s+Staff$/i, "");
+  const spList = [...new Set((S.rows || []).map(o => spName(o.sp)).filter(Boolean))].sort();
+  if(S.sp && !spList.includes(S.sp)) S.sp = "";
+  const rows = (S.rows || []).filter(o => (!S.sp || spName(o.sp) === S.sp) && (!s || [o.so, o.ref, o.client, o.sp].join(" ").toLowerCase().includes(s)));
   const amt = rows.reduce((a,o) => a + (o.amount||0), 0);
   const pend = rows.filter(o => o.glassPending).length;
   const sps = (gate.staff || []).filter(x => x.active !== false);
   return `
   <div class="row"><h1>Sales orders</h1><span class="spacer"></span>
     <button class="btn" id="salesRefresh" ${S.busy ? "disabled" : ""}>${S.busy ? "Loading…" : "Refresh"}</button></div>
-  <p class="note" style="margin-top:0">Your sales orders in Odoo that are not invoiced yet, newest first.${S.user ? " Odoo user: " + esc(S.user) + "." : ""}</p>
+  <p class="note" style="margin-top:0">Sales orders in Odoo that are not invoiced yet, newest first.${S.user ? " Odoo user: " + esc(S.user) + "." : ""}</p>
   <div class="stats"><div><b>${rows.length}</b>orders</div><div><b>Rs. ${inr(amt,0)}</b>order value</div><div><b>${pend}</b>glass order pending</div></div>
   <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
     <input class="search" id="salesSearch" type="search" placeholder="Search by order no., client or reference" value="${esc(S.q||"")}" style="flex:1 1 220px;margin:0">
-    ${gate.isAdmin ? `<label class="row note" for="salesSp" style="gap:6px">Salesperson<select id="salesSp" style="width:auto"><option value="">Me</option>${sps.map(x => `<option value="${esc(x.id)}" ${S.staffId===x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : ""}
+    ${spList.length > 1 ? `<label class="row note" for="salesBy" style="gap:6px">Salesperson<select id="salesBy" style="width:auto"><option value="">All</option>${spList.map(n => `<option value="${esc(n)}" ${S.sp===n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` : ""}
+    ${gate.isAdmin ? `<label class="row note" for="salesSp" style="gap:6px">Load as<select id="salesSp" style="width:auto"><option value="">Me</option>${sps.map(x => `<option value="${esc(x.id)}" ${S.staffId===x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : ""}
   </div>
   ${S.err ? `<div class="banner err">${esc(S.err)}</div>` : ""}
   <div class="list">${
@@ -722,7 +726,7 @@ function viewSales(){
     rows.length ? rows.map(o => `
       <div class="qrow" style="cursor:default">
         <div><div class="qno">${esc(o.so)}</div><div class="qmeta">${fmtDate(o.date)}</div></div>
-        <div class="qname"><b>${esc(o.client || "")}</b><span class="qmeta">${esc([o.state, o.ref ? "Ref: " + o.ref : "", o.invoiced ? "Invoiced Rs. " + inr(o.invoiced,0) : ""].filter(Boolean).join(" · "))}</span></div>
+        <div class="qname"><b>${esc(o.client || "")}</b><span class="qmeta">${esc([o.sp ? spName(o.sp) : "", o.state, o.ref ? "Ref: " + o.ref : "", o.invoiced ? "Invoiced Rs. " + inr(o.invoiced,0) : ""].filter(Boolean).join(" · "))}</span></div>
         ${glassPill(o) || `<span></span>`}
         <div class="amt">Rs. ${inr(o.amount||0,0)}</div>
       </div>`).join("") :
@@ -936,6 +940,7 @@ function bind(){
     const S = state.sales || {};
     const rf = $("#salesRefresh"); if(rf) rf.onclick = () => loadSales(true);
     const sq = $("#salesSearch"); if(sq) sq.oninput = e => { S.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#salesSearch"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
+    const sb = $("#salesBy"); if(sb) sb.onchange = e => { S.sp = e.target.value; render(); };
     const sp = $("#salesSp"); if(sp) sp.onchange = e => { S.staffId = e.target.value; S.rows = null; render(); loadSales(true); };
   }
   const on = (id, ev, fn) => { const el = document.getElementById(id); if(el) el.addEventListener(ev, fn); };
