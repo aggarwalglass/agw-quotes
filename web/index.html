@@ -70,6 +70,8 @@ label.f > *{text-transform:none;letter-spacing:0;font-weight:400;font-size:15px}
 .list{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .qrow{display:grid;grid-template-columns:120px 1fr auto auto;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);cursor:pointer;background:none;border-left:0;border-right:0;border-bottom:0;text-align:left;font:inherit;color:inherit;width:100%}
 .qrow:first-child{border-top:0}
+#ptr{position:fixed;top:0;left:50%;transform:translate(-50%,-48px);z-index:50;background:var(--surface,#fff);color:inherit;border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.15);pointer-events:none;transition:transform .15s}
+html,body{overscroll-behavior-y:contain}
 .detail{padding:10px 16px 14px;background:var(--surface-2);border-top:1px solid var(--line)}
 .dt{width:100%;border-collapse:collapse;font-size:13px}.dt th,.dt td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.dt th{font-weight:600;color:var(--muted,#666)}.dt .num{text-align:right;white-space:nowrap}
 .qrow:hover{background:var(--surface-2)}
@@ -130,6 +132,7 @@ label.f > *{text-transform:none;letter-spacing:0;font-weight:400;font-size:15px}
     <button id="nav-options" data-view="options">Glass &amp; colours</button>
     <button id="nav-firm" data-view="firm">Firm details</button>
     <button id="nav-team" data-view="team" hidden>Team &amp; devices</button>
+    <button id="nav-refresh" type="button" title="Refresh">⟳ Refresh</button>
     <button id="nav-logout" type="button">Log out</button>
   </nav>
 </div></header>
@@ -1840,6 +1843,24 @@ async function exportCsv(){
   try{ await saveFile(`AGW quotes ${today()}.csv`, new Blob([csv],{type:"text/csv"})); }
   catch(e){ if(e && e.code!=="declined" && e.code!=="cancelled") toast("CSV not saved: "+(e.message||e.code)); }
 }
+
+/* ---------- refresh (button + pull down from the top) ---------- */
+function refreshApp(){
+  if(state.view==="sales"){ loadSales(true); render(); toast("Refreshing sales orders…"); return; }
+  if(state.view==="glass"){ loadGlass(true); render(); toast("Refreshing glass orders…"); return; }
+  if(state.view==="edit" && state.dirty){ toast("Save the quote first, then refresh."); return; }
+  location.reload();
+}
+(function(){
+  const rb = document.getElementById("nav-refresh"); if(rb) rb.addEventListener("click", refreshApp);
+  const ind = document.createElement("div"); ind.id = "ptr"; ind.textContent = "Pull to refresh"; document.body.appendChild(ind);
+  let y0 = null, dy = 0;
+  window.addEventListener("touchstart", e => { y0 = (window.scrollY <= 0 && e.touches.length === 1 && !e.target.closest("input,textarea,select,.dt")) ? e.touches[0].clientY : null; dy = 0; }, {passive:true});
+  window.addEventListener("touchmove", e => { if(y0 == null) return; dy = e.touches[0].clientY - y0; if(dy <= 0 || window.scrollY > 0){ ind.style.transform = "translate(-50%,-48px)"; return; }
+    const d = Math.min(dy / 2, 70); ind.style.transform = `translate(-50%,${d - 40}px)`; ind.textContent = dy > 140 ? "Release to refresh" : "Pull to refresh"; }, {passive:true});
+  window.addEventListener("touchend", () => { if(y0 != null && dy > 140 && window.scrollY <= 0){ ind.textContent = "Refreshing…"; setTimeout(() => { ind.style.transform = "translate(-50%,-48px)"; }, 600); refreshApp(); }
+    else ind.style.transform = "translate(-50%,-48px)"; y0 = null; dy = 0; }, {passive:true});
+})();
 
 /* ---------- boot ---------- */
 render();
