@@ -1940,4 +1940,76 @@ function startData(){
 })();
 </script>
 
+<script>
+/* AGW photo/file picker (Pavas 5 Dec 2026): every visible file upload gets "Take photo" (camera, tap again for more photos)
+   and "Choose files" (several at once). The chosen files are put back into the original upload field, so each app's own
+   upload code keeps working. Where a field takes only one file and several photos are taken, they are joined into one picture. */
+(function(){
+  if(window.__agwPick) return; window.__agwPick = 1;
+  var css = '.agwpk{margin:6px 0}.agwpk .agwpk-b{display:flex;gap:8px;flex-wrap:wrap}.agwpk button{flex:1 1 140px;padding:10px 12px;border:1px solid #9aa8b8;border-radius:10px;background:#fff;color:#1c2430;font:600 14px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;cursor:pointer}'
+    + '.agwpk .agwpk-l{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.agwpk .agwpk-i{position:relative;width:64px;height:64px;border:1px solid #dde3ea;border-radius:8px;overflow:hidden;background:#f3f5f8;font:11px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center;word-break:break-all;padding:2px;color:#445}'
+    + '.agwpk .agwpk-i img{width:100%;height:100%;object-fit:cover}.agwpk .agwpk-x{position:absolute;top:1px;right:1px;width:20px;height:20px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:13px;line-height:20px;padding:0;flex:none}'
+    + '.agwpk .agwpk-n{font:12px system-ui,sans-serif;color:#6b7785;margin-top:4px}';
+  var st = document.createElement('style'); st.textContent = css; (document.head || document.documentElement).appendChild(st);
+
+  function visible(el){ if(el.hasAttribute('hidden')) return false; var cs = getComputedStyle(el); if(cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false; if(el.offsetWidth < 4 && el.offsetHeight < 4) return false; return !!el.offsetParent || cs.position === 'fixed'; }
+  function isImg(f){ return /^image\//.test(f.type || ''); }
+  function stitch(files){
+    return Promise.all(files.map(function(f){ return new Promise(function(ok){ var im = new Image(); im.onload = function(){ ok(im); }; im.onerror = function(){ ok(null); }; im.src = URL.createObjectURL(f); }); }))
+    .then(function(ims){
+      ims = ims.filter(Boolean); if(!ims.length) return files[0];
+      var W = Math.min(1600, Math.max.apply(null, ims.map(function(i){ return i.width; })));
+      var hs = ims.map(function(i){ return Math.round(i.height * W / i.width); }), H = hs.reduce(function(a, b){ return a + b + 12; }, -12);
+      var sc = H > 14000 ? 14000 / H : 1, c = document.createElement('canvas'); c.width = Math.round(W * sc); c.height = Math.round(H * sc);
+      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); var y = 0;
+      ims.forEach(function(im, k){ g.drawImage(im, 0, Math.round(y * sc), c.width, Math.round(hs[k] * sc)); y += hs[k] + 12; });
+      return new Promise(function(ok){ c.toBlob(function(b){ ok(new File([b], 'photos-' + ims.length + '.jpg', {type:'image/jpeg'})); }, 'image/jpeg', 0.85); });
+    });
+  }
+  function enhance(orig){
+    if(orig.dataset.agwpk || orig.hasAttribute('data-plain') || orig.hasAttribute('capture') || orig.disabled) return;
+    if(!visible(orig)) return;
+    orig.dataset.agwpk = '1';
+    var multi = orig.multiple, acc = orig.getAttribute('accept') || '';
+    var box = document.createElement('div'); box.className = 'agwpk';
+    box.innerHTML = '<div class="agwpk-b"><button type="button" class="agwpk-c">📷 Take photo</button><button type="button" class="agwpk-f">📎 Choose ' + (multi ? 'files' : 'file / photos') + '</button></div><div class="agwpk-l"></div><div class="agwpk-n"></div>';
+    var cam = document.createElement('input'); cam.type = 'file'; cam.accept = 'image/*'; cam.setAttribute('capture', 'environment'); cam.style.display = 'none'; cam.dataset.agwpk = 'own';
+    var pick = document.createElement('input'); pick.type = 'file'; pick.multiple = true; if(acc) pick.accept = acc; pick.style.display = 'none'; pick.dataset.agwpk = 'own';
+    box.appendChild(cam); box.appendChild(pick);
+    orig.style.display = 'none'; orig.parentNode.insertBefore(box, orig.nextSibling);
+    var sel = [];
+    function draw(){
+      var l = box.querySelector('.agwpk-l'); l.innerHTML = '';
+      sel.forEach(function(f, k){ var d = document.createElement('div'); d.className = 'agwpk-i';
+        if(isImg(f)){ var im = document.createElement('img'); im.src = URL.createObjectURL(f); d.appendChild(im); } else d.textContent = f.name;
+        var x = document.createElement('button'); x.type = 'button'; x.className = 'agwpk-x'; x.textContent = '×'; x.onclick = function(){ sel.splice(k, 1); sync(); };
+        d.appendChild(x); l.appendChild(d); });
+      var n = box.querySelector('.agwpk-n');
+      n.textContent = !sel.length ? '' : (sel.length + (sel.length > 1 ? ' files' : ' file') + ' ready' + (!multi && sel.length > 1 ? ' - the photos will be joined into one picture' : '') + '. Tap "Take photo" again for more.');
+    }
+    function put(files){ var dt = new DataTransfer(); files.forEach(function(f){ dt.items.add(f); }); orig.files = dt.files; orig.dispatchEvent(new Event('input', {bubbles:true})); orig.dispatchEvent(new Event('change', {bubbles:true})); }
+    function sync(){
+      draw();
+      if(multi || sel.length < 2){ put(sel); return; }
+      var imgs = sel.filter(isImg);
+      if(imgs.length < 2){ put([sel[sel.length - 1]]); return; }
+      stitch(imgs).then(function(f){ put([f]); });
+    }
+    function add(fl){
+      var fs = Array.prototype.slice.call(fl || []); if(!fs.length) return;
+      if(!multi && fs.some(function(f){ return !isImg(f); })) sel = [fs.filter(function(f){ return !isImg(f); }).pop()];
+      else { if(!multi && sel.some(function(f){ return !isImg(f); })) sel = []; sel = sel.concat(fs); }
+      sync();
+    }
+    function open(inp){ try{ window.__pk = Date.now(); }catch(e){} inp.value = ''; inp.click(); }
+    box.querySelector('.agwpk-c').onclick = function(){ open(cam); };
+    box.querySelector('.agwpk-f').onclick = function(){ open(pick); };
+    cam.onchange = function(){ add(cam.files); };
+    pick.onchange = function(){ add(pick.files); };
+  }
+  function scan(){ var a = document.querySelectorAll('input[type=file]'); for(var i = 0; i < a.length; i++){ if(!a[i].dataset.agwpk) enhance(a[i]); } }
+  var t = null; new MutationObserver(function(){ clearTimeout(t); t = setTimeout(scan, 60); }).observe(document.documentElement, {childList:true, subtree:true, attributes:true, attributeFilter:['class','style','hidden']});
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan); else scan();
+})();
+</script>
 </body></html>
