@@ -58,6 +58,7 @@ h2{font-family:var(--f-display);font-size:15px;font-weight:600;margin:0 0 10px}
 .note{color:var(--muted);font-size:13px}
 .banner{padding:10px 14px;border-radius:var(--r);background:var(--warn-soft);color:var(--warn);font-size:14px}
 .banner.err{background:var(--bad-soft);color:var(--bad)}
+.banner.ok{background:var(--ok-soft,#e7f6ec);color:var(--ok,#1e7b3c)}
 input,select,textarea{width:100%;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0}
 textarea{resize:vertical;min-height:70px}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.03em;text-transform:uppercase;min-width:0}
@@ -69,6 +70,8 @@ label.f > *{text-transform:none;letter-spacing:0;font-weight:400;font-size:15px}
 .list{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .qrow{display:grid;grid-template-columns:120px 1fr auto auto;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);cursor:pointer;background:none;border-left:0;border-right:0;border-bottom:0;text-align:left;font:inherit;color:inherit;width:100%}
 .qrow:first-child{border-top:0}
+.detail{padding:10px 16px 14px;background:var(--surface-2);border-top:1px solid var(--line)}
+.dt{width:100%;border-collapse:collapse;font-size:13px}.dt th,.dt td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.dt th{font-weight:600;color:var(--muted,#666)}.dt .num{text-align:right;white-space:nowrap}
 .qrow:hover{background:var(--surface-2)}
 .qno{font-weight:700;font-size:14px}
 .qmeta{color:var(--muted);font-size:13px}
@@ -859,6 +862,32 @@ function glassPill(o){
   const cls = g==="Received" ? "gReceived" : g==="Not placed" ? "gNot" : g==="Part received" ? "gPart" : g==="Ordered" ? "gOrdered" : "gDraft";
   return `<span class="pill ${cls}">Glass: ${esc(g==="Not placed" ? "order pending" : g.toLowerCase())}</span>`;
 }
+function soDetail(o){
+  const L = o.lines;
+  const rowsH = Array.isArray(L) ? L.map(l => l.sec ? `<tr><td colspan="5"><b>${esc(l.n)}</b></td></tr>` : `
+    <tr><td>${esc(l.n)}${l.d ? `<div class="qmeta" style="white-space:pre-line">${esc(l.d)}</div>` : ""}</td>
+      <td class="num">${inr(l.q, l.q % 1 ? 2 : 0)} ${esc(l.u || "")}${l.dl ? `<div class="qmeta">${inr(l.dl, l.dl % 1 ? 2 : 0)} delivered</div>` : ""}</td>
+      <td class="num">${inr(l.r, 2)}</td><td class="num">${l.disc ? l.disc + "%" : ""}</td><td class="num">${inr(l.t, 0)}</td></tr>`).join("") : "";
+  return `<div class="detail">
+    ${o.glassText ? `<div class="banner ${o.glassStatus==="Received" ? "ok" : ""}" style="white-space:pre-line;margin:0 0 8px"><b>Glass</b>\n${esc(o.glassText)}</div>` :
+      o.glassPending ? `<div class="banner" style="margin:0 0 8px"><b>Glass order pending</b> — not placed yet.</div>` : ""}
+    ${Array.isArray(L) ? (L.length ? `<div style="overflow-x:auto"><table class="dt"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Disc</th><th class="num">Amount</th></tr></thead><tbody>${rowsH}</tbody>
+      <tfoot><tr><td colspan="4"><b>Total (incl. GST)</b></td><td class="num"><b>${inr(o.amount||0,0)}</b></td></tr>
+      ${o.invoiced ? `<tr><td colspan="4">Invoiced</td><td class="num">${inr(o.invoiced,0)}</td></tr>` : ""}</tfoot></table></div>` : `<div class="note">No items on this order.</div>`)
+      : `<div class="note">Item details are being added. Tap Refresh in a minute.</div>`}
+  </div>`;
+}
+function goDetail(o){
+  const P = o.pieces;
+  return `<div class="detail">
+    <div class="note" style="margin:0 0 6px">${esc([o.vendor ? "Vendor: " + o.vendor : "", o.so ? "Order: " + o.so : "", o.lot ? "Lot: " + o.lot : "", o.pending ? o.pending + " pcs pending" : ""].filter(Boolean).join(" · "))}</div>
+    ${o.note ? `<div class="note" style="white-space:pre-line;margin:0 0 6px">${esc(o.note)}</div>` : ""}
+    ${Array.isArray(P) ? (P.length ? `<div style="overflow-x:auto"><table class="dt"><thead><tr><th>Window</th><th>Glass</th><th class="num">W × H (mm)</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Pending</th></tr></thead><tbody>${P.map(p => `
+      <tr><td>${esc(p.win || "")}${p.rem ? `<div class="qmeta">${esc(p.rem)}</div>` : ""}</td><td>${esc(p.g || "")}</td><td class="num">${p.w} × ${p.h}</td><td class="num">${p.q}</td>
+        <td class="num">${p.ok}${p.bad ? ` <span class="qmeta">(${p.bad} defective)</span>` : ""}</td><td class="num">${p.pend || ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="note">No pieces on this glass order yet.</div>`)
+      : `<div class="note">Piece details are being added. Tap Refresh in a minute.</div>`}
+  </div>`;
+}
 function viewSales(){
   const S = state.sales || (state.sales = {rows:null, err:"", busy:false, staffId:"", q:"", at:0});
   if(!S.rows && !S.busy) setTimeout(() => loadSales(false), 0);
@@ -884,12 +913,12 @@ function viewSales(){
   <div class="list">${
     S.rows == null ? `<div class="empty">Loading sales orders from Odoo…</div>` :
     rows.length ? rows.map(o => `
-      <div class="qrow" style="cursor:default">
+      <button class="qrow" data-so="${esc(o.so)}" aria-expanded="${S.open===o.so}">
         <div><div class="qno">${esc(o.so)}</div><div class="qmeta">${fmtDate(o.date)}</div></div>
         <div class="qname"><b>${esc(o.client || "")}</b><span class="qmeta">${esc([o.sp ? spName(o.sp) : "", o.state, o.ref ? "Ref: " + o.ref : "", o.invoiced ? "Invoiced Rs. " + inr(o.invoiced,0) : ""].filter(Boolean).join(" · "))}</span></div>
         ${glassPill(o) || `<span></span>`}
         <div class="amt">Rs. ${inr(o.amount||0,0)}</div>
-      </div>`).join("") :
+      </button>${S.open===o.so ? soDetail(o) : ""}`).join("") :
     `<div class="empty">${s ? `No order matches "${esc(S.q)}".` : "No sales orders waiting to be invoiced."}</div>`
   }</div>`;
 }
@@ -926,12 +955,12 @@ function viewGlassOrders(){
   <div class="list">${
     G.rows == null ? `<div class="empty">Loading glass orders from Odoo…</div>` :
     rows.length ? rows.map(o => `
-      <div class="qrow" style="cursor:default">
+      <button class="qrow" data-go="${esc(o.id)}" aria-expanded="${String(G.open)===String(o.id)}">
         <div><div class="qno">${esc(o.no)}</div><div class="qmeta">${fmtDate(o.date)}</div></div>
         <div class="qname"><b>${esc(o.client || "")}</b><span class="qmeta">${esc([o.vendor, o.so, o.tostem ? "TOSTEM" : "", o.repl ? "Replacement" + (o.repl!=="yes" ? " for " + o.repl : "") : "", o.last ? "Last received " + fmtDate(o.last) : ""].filter(Boolean).join(" · "))}</span></div>
         <span class="pill ${cls(o.state)}">${esc(o.state)}</span>
         <div class="amt">${o.ok}/${o.pcs} pcs${o.bad ? ` <span class="qmeta">(${o.bad} defective)</span>` : ""}</div>
-      </div>`).join("") :
+      </button>${String(G.open)===String(o.id) ? goDetail(o) : ""}`).join("") :
     `<div class="empty">${s || G.f ? "No glass order matches." : "No open glass orders."}</div>`
   }</div>`;
 }
@@ -1144,6 +1173,7 @@ function bind(){
     const sq = $("#glSearch"); if(sq) sq.oninput = e => { G.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#glSearch"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
     const gf = $("#glF"); if(gf) gf.onchange = e => { G.f = e.target.value; render(); };
     const gd = $("#glDone"); if(gd) gd.onchange = e => { G.done = e.target.checked; G.rows = null; render(); loadGlass(true); };
+    document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const id = b.getAttribute("data-go"); G.open = String(G.open)===id ? "" : id; render(); });
   }
   if(state.view==="sales"){
     const S = state.sales || {};
@@ -1151,6 +1181,7 @@ function bind(){
     const sq = $("#salesSearch"); if(sq) sq.oninput = e => { S.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#salesSearch"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
     const sb = $("#salesBy"); if(sb) sb.onchange = e => { S.sp = e.target.value; render(); };
     const sp = $("#salesSp"); if(sp) sp.onchange = e => { S.staffId = e.target.value; S.rows = null; render(); loadSales(true); };
+    document.querySelectorAll("[data-so]").forEach(b => b.onclick = () => { const id = b.getAttribute("data-so"); S.open = S.open===id ? "" : id; render(); });
   }
   const on = (id, ev, fn) => { const el = document.getElementById(id); if(el) el.addEventListener(ev, fn); };
   on("qf-sp","change", e => { state.qf.sp = e.target.value; rerenderKeep("qf-sp"); });
