@@ -1,6 +1,6 @@
 // AGW Receipts: open instantly from the phone's cache, refresh the screens in the background.
-const C = 'agw-receipts-v6';
-const FILES = ['./', 'index.html', 'logo.png', 'icon-192.png', 'manifest.json'];
+const C = 'agw-receipts-v7';
+const FILES = ['./', 'index.html', 'logo.png', 'icon-192.png', 'manifest.json', 'day.js'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).catch(() => {})); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

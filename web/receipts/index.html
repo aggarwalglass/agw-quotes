@@ -75,12 +75,23 @@ body { padding-bottom:64px; }
 .slabs div.hot { background:#fdecea; color:var(--bad); }
 .sum2 { display:grid; grid-template-columns:1fr 1fr; gap:4px 12px; font-size:14px; }
 .sum2 .v { text-align:right; }
+/* Day tab (day.js) */
+.chips { display:flex; flex-wrap:wrap; gap:6px; }
+.chips button { width:auto; padding:9px 12px; font-size:14px; font-weight:500; background:#fff; border:1px solid #cfc9bd; color:var(--ink); border-radius:20px; text-align:left; }
+.chips button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+.seg.wrap { flex-wrap:wrap; } .seg.wrap button { flex:1 1 45%; }
+.outs { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.outs button { background:#fff; border:2px solid #cfc9bd; color:var(--ink); font-size:15px; padding:12px 6px; line-height:1.25; }
+.outs button small { display:block; font-weight:400; color:var(--mut); font-size:13px; }
+.outs button.on { border-color:var(--ink); background:var(--ink); color:#fff; } .outs button.on small { color:#ddd; }
+.fdcam { display:block; text-align:center; border:2px dashed #b9b2a3; border-radius:12px; padding:14px; color:var(--ink); font-size:16px; background:#fff; margin:0; }
 </style>
 </head>
 <body>
 <header><button id="hb" class="hb hidden" aria-label="Back">←</button><img src="logo.png" alt=""><div class="t" id="ttl">Receipts</div><div class="who" id="who"></div></header>
-<nav class="tabs hidden" id="tabs"><button data-t="rec">Receipts</button><button data-t="led">Ledger</button><button data-t="age">Ageing</button></nav>
+<nav class="tabs hidden" id="tabs"><button data-t="day">Day</button><button data-t="rec">Receipts</button><button data-t="led">Ledger</button><button data-t="age">Ageing</button></nav>
 <main id="app"><div class="card"><span class="spin"></span>Loading…</div></main>
+<script src="day.js"></script>
 <script>
 "use strict";
 const API = 'https://aggarwal-glass.sh-spectre.com/website/action/agw-fr-api';
@@ -160,7 +171,7 @@ async function start() {
   try {
     const j = await api('status');
     S.me = j.name || ''; setWho();
-    if (j.status === 'approved') return home();
+    if (j.status === 'approved') return dayHome();
     if (j.status === 'requested') return waiting();
     if (j.status === 'revoked') { app.innerHTML = '<div class="card"><h2>This phone is blocked</h2><p>Contact the office.</p></div>'; return; }
     setup();
@@ -172,7 +183,7 @@ async function home() {
   showTab('rec'); setBack(null);
   app.innerHTML = '<div id="tgt" class="card"><span class="spin"></span>Checking your next vehicle…</div><div class="card"><button class="gold" id="new">+ New receipt / नई रसीद</button></div><div id="mine" class="card"><span class="spin"></span>Loading your receipts…</div>';
   loadTarget();
-  $('#new').onclick = () => { S.client = null; S.mode = 'cash'; S.amount = ''; S.photo = ''; S.shot = ''; S.key = rnd(32); getGeo(); pickClient(); };
+  $('#new').onclick = () => { S.fromVisit = false; S.client = null; S.mode = 'cash'; S.amount = ''; S.photo = ''; S.shot = ''; S.key = rnd(32); getGeo(); pickClient(); };
   try {
     const j = await api('mine');
     S.me = j.me; setWho();
@@ -369,8 +380,9 @@ function done(r) {
   app.innerHTML = '<div class="card" style="text-align:center"><div style="font-size:44px">✓</div><h2>Receipt saved</h2><div class="big">' + esc(r.amount_txt) + '</div>' +
     '<div class="muted">' + esc(r.mode) + ' · ' + esc(r.client) + '</div><div style="margin:10px 0"><span class="pill">' + esc(r.no) + '</span></div>' +
     '<p class="muted">WhatsApp to client: ' + esc(r.wa || '-') + '</p>' + (r.state === 'with_collector' ? '<p><b>Give this ' + esc(r.mode.toLowerCase()) + ' to the office today.</b></p>' : '') +
-    '<button class="pri" id="home">Done</button></div>';
-  $('#home').onclick = home;
+    '<button class="pri" id="home">' + (S.fromVisit ? 'Back to my day' : 'Done') + '</button></div>';
+  const back = S.fromVisit ? dayHome : home; S.fromVisit = false; setBack(back);
+  $('#home').onclick = back;
 }
 
 
@@ -378,11 +390,11 @@ function done(r) {
 function showTab(t) {
   const n = $('#tabs'); n.classList.remove('hidden');
   n.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  $('#ttl').textContent = { rec: 'Receipts', led: 'Ledger', age: 'Ageing' }[t];
+  $('#ttl').textContent = { day: 'My day', rec: 'Receipts', led: 'Ledger', age: 'Ageing' }[t];
   window.scrollTo(0, 0);
 }
 function hideTabs() { $('#tabs').classList.add('hidden'); }
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => ({ rec: home, led: parties, age: ageingScreen })[b.dataset.t]());
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => ({ day: dayHome, rec: home, led: parties, age: ageingScreen })[b.dataset.t]());
 const LS = { q: '', sort: 'high', zero: false, aq: '', asort: 'old' };
 const r0 = v => inr(Math.round(v));
 const money = v => (v < 0 ? '<span class="cr">' + inr(-v) + ' Adv</span>' : '<b>' + inr(v) + '</b>');
