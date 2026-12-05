@@ -997,6 +997,7 @@ function goDetail(o){
       <label class="f" style="margin-top:8px">What changed<textarea id="ga-note" rows="2" placeholder="e.g. W5 cancelled, W2 size changed">${esc(GA.note||"")}</textarea></label>
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="ga-send" type="button">${GA.busy ? "Sending…" : "Send revision"}</button><button class="btn ghost" id="ga-x" type="button">Close</button></div></div>`
     : `<div class="row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">
+      ${o.piNew ? `<button class="btn" data-ga="confirm_pi" data-gid="${o.id}" type="button">✔ Confirm PI to vendor</button>` : ""}
       ${o.state !== "On hold" ? `<button class="btn" data-ga="hold" data-gid="${o.id}" type="button">⏸ Hold</button>` : `<button class="btn" data-ga="release" data-gid="${o.id}" type="button">▶ Release hold</button>`}
       ${o.state !== "On hold" ? `<button class="btn" data-ga="revise" data-gid="${o.id}" type="button">✏️ Send revision</button>` : ""}
       ${o.state !== "On hold" && !o.repl && (o.pieces||[]).some(p => p.pend > 0) ? `<button class="btn" data-ga="move" data-gid="${o.id}" type="button">↪ Move to another vendor</button>` : ""}
@@ -1005,7 +1006,7 @@ function goDetail(o){
   return `<div class="detail">
     ${GM ? `<div class="banner ok" style="margin:0 0 10px">${esc(GM.text)}</div>` : ""}
     ${actHtml}
-    <div class="note" style="margin:0 0 6px">${esc([o.vendor ? "Vendor: " + o.vendor : "", o.so ? "Order: " + o.so : "", o.lot ? "Lot: " + o.lot : "", o.pending ? o.pending + " pcs pending" : ""].filter(Boolean).join(" · "))}</div>
+    <div class="note" style="margin:0 0 6px">${esc([o.vendor ? "Vendor: " + o.vendor : "", o.so ? "Order: " + o.so : "", o.lot ? "Lot: " + o.lot : "", o.pending ? o.pending + " pcs pending" : "", o.piConf ? "PI confirmed " + fmtDate(o.piConf) : o.pi ? "Vendor PI received - not confirmed yet" : ""].filter(Boolean).join(" · "))}</div>
     ${o.note ? `<div class="note" style="white-space:pre-line;margin:0 0 6px">${esc(o.note)}</div>` : ""}
     ${Array.isArray(P) ? (P.length ? `<div style="overflow-x:auto"><table class="dt"><thead><tr><th>Window</th><th>Glass</th><th class="num">W × H (mm)</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Pending</th></tr></thead><tbody>${P.map(p => `
       <tr><td>${esc(p.win || "")}${p.rem ? `<div class="qmeta">${esc(p.rem)}</div>` : ""}</td><td>${esc(p.g || "")}</td><td class="num">${p.w} × ${p.h}</td><td class="num">${p.q}</td>
@@ -1363,10 +1364,10 @@ function bind(){
       const act = b.getAttribute("data-ga"), id = b.getAttribute("data-gid");
       if(act === "revise"){ state.goAct = {id, kind:"revise"}; render(); return; }
       if(act === "move"){ state.goAct = {id, kind:"move", moves:{}}; needVendors(); render(); return; }
-      const q = act === "hold" ? "Put this glass order on hold? A hold mail goes to the vendor." : act === "release" ? "Release the hold? A go-ahead mail goes to the vendor." : "Cancel this glass order? A cancellation mail goes to the vendor.";
+      const q = act === "confirm_pi" ? "Mail the vendor that you confirm their PI / quotation and they can proceed?" : act === "hold" ? "Put this glass order on hold? A hold mail goes to the vendor." : act === "release" ? "Release the hold? A go-ahead mail goes to the vendor." : "Cancel this glass order? A cancellation mail goes to the vendor.";
       if(!confirm(q)) return;
       b.disabled = true;
-      try{ await glassOp("go_action", {id, act}); state.goActMsg = {id, text:(act === "hold" ? "Hold" : act === "release" ? "Release" : "Cancellation") + " sent: Odoo updates the order and mails the vendor within 1-2 minutes. Tap Refresh to see it. If it cannot, you get a To-Do in Odoo."}; }
+      try{ await glassOp("go_action", {id, act}); state.goActMsg = {id, text:(act === "confirm_pi" ? "PI confirmation" : act === "hold" ? "Hold" : act === "release" ? "Release" : "Cancellation") + " sent: Odoo updates the order and mails the vendor within 1-2 minutes. Tap Refresh to see it. If it cannot, you get a To-Do in Odoo."}; }
       catch(e){ toast(String(e.message||e)); }
       render();
     });
