@@ -192,6 +192,13 @@ def own_dom(u):
 
 def recount(d):
     vs = VIS.search([('x_day_id', '=', d.id)])
+    # link the app receipt the salesman cut right after a "Payment received" visit
+    for v in vs.filtered(lambda x: x.x_outcome == 'paid' and not x.x_receipt_id and x.x_in_at):
+        rc = SU['x_agw_fr_receipt'].search([('x_partner_id', '=', v.x_partner_id.id), ('x_collector_id', '=', v.x_user_id.id),
+                                            ('create_date', '>=', v.x_in_at - datetime.timedelta(hours=2)),
+                                            ('create_date', '<=', v.x_in_at + datetime.timedelta(hours=12))], order='id asc', limit=1)
+        if rc:
+            v.write({'x_receipt_id': rc.id})
     d.write({'x_visits_n': len(vs), 'x_collected': sum(vs.filtered(lambda v: v.x_outcome == 'paid').mapped('x_amount'))})
 
 
@@ -206,6 +213,8 @@ try:
         d = open_day(u)
         if not d:
             d = DAY.search([('x_user_id', '=', u.id), ('x_date', '=', today)], order='id desc', limit=1)
+        if d and d.x_state == 'open':
+            recount(d)
         beats = BEAT.search([('x_user_id', '=', u.id), ('x_active', '=', True)], order='x_sequence, id')
         veh = default_vehicle(u)
         zones = jparam('agw.fd.zones', '{}').get(str(u.id)) or []
