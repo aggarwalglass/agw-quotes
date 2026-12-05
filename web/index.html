@@ -2134,7 +2134,14 @@ function startData(){
   var css = '.agwpk{margin:6px 0}.agwpk .agwpk-b{display:flex;gap:8px;flex-wrap:wrap}.agwpk button{flex:1 1 140px;padding:10px 12px;border:1px solid #9aa8b8;border-radius:10px;background:#fff;color:#1c2430;font:600 14px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;cursor:pointer}'
     + '.agwpk .agwpk-l{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.agwpk .agwpk-i{position:relative;width:64px;height:64px;border:1px solid #dde3ea;border-radius:8px;overflow:hidden;background:#f3f5f8;font:11px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center;word-break:break-all;padding:2px;color:#445}'
     + '.agwpk .agwpk-i img{width:100%;height:100%;object-fit:cover}.agwpk .agwpk-x{position:absolute;top:1px;right:1px;width:20px;height:20px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:13px;line-height:20px;padding:0;flex:none}'
-    + '.agwpk .agwpk-n{font:12px system-ui,sans-serif;color:#6b7785;margin-top:4px}';
+    + '.agwpk .agwpk-n{font:12px system-ui,sans-serif;color:#6b7785;margin-top:4px}'
+    + '.agwpk .agwpk-cr{position:absolute;bottom:1px;right:1px;width:22px;height:22px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:12px;line-height:22px;padding:0;flex:none}'
+    + '.agwcrop{position:fixed;inset:0;z-index:2147483000;background:#111;display:flex;flex-direction:column;touch-action:none;font:600 15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}'
+    + '.agwcrop .agwcrop-s{flex:1;position:relative;overflow:hidden}.agwcrop canvas{position:absolute;left:0;top:0}'
+    + '.agwcrop .agwcrop-box{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.55);box-sizing:border-box}'
+    + '.agwcrop .agwcrop-h{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:#fff;border:3px solid #2b6cb0;box-sizing:border-box}'
+    + '.agwcrop .agwcrop-bar{display:flex;gap:8px;padding:10px;background:#222}.agwcrop .agwcrop-bar button{flex:1;padding:12px 6px;border:0;border-radius:10px;background:#444;color:#fff;font:inherit}.agwcrop .agwcrop-bar .ok{background:#2b6cb0}'
+    + '.agwcrop .agwcrop-t{color:#ddd;padding:8px 12px;font-weight:400;font-size:13px;background:#222}';
   var st = document.createElement('style'); st.textContent = css; (document.head || document.documentElement).appendChild(st);
 
   function visible(el){ if(el.hasAttribute('hidden')) return false; var cs = getComputedStyle(el); if(cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false; if(el.offsetWidth < 4 && el.offsetHeight < 4) return false; return !!el.offsetParent || cs.position === 'fixed'; }
@@ -2149,6 +2156,72 @@ function startData(){
       var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); var y = 0;
       ims.forEach(function(im, k){ g.drawImage(im, 0, Math.round(y * sc), c.width, Math.round(hs[k] * sc)); y += hs[k] + 12; });
       return new Promise(function(ok){ c.toBlob(function(b){ ok(new File([b], 'photos-' + ims.length + '.jpg', {type:'image/jpeg'})); }, 'image/jpeg', 0.85); });
+    });
+  }
+
+  /* crop editor: drag the four corners (or the box) to crop; Rotate turns the photo; returns a JPEG File, or the original */
+  function cropFile(f){
+    return new Promise(function(done){
+      var im = new Image(); im.onerror = function(){ done(f); };
+      im.onload = function(){
+        var rot = 0, ov = document.createElement('div'); ov.className = 'agwcrop';
+        ov.innerHTML = '<div class="agwcrop-t">Drag the corners to crop the photo, then tap Done.</div><div class="agwcrop-s"><canvas></canvas><div class="agwcrop-box"></div>'
+          + '<div class="agwcrop-h" data-k="0"></div><div class="agwcrop-h" data-k="1"></div><div class="agwcrop-h" data-k="2"></div><div class="agwcrop-h" data-k="3"></div></div>'
+          + '<div class="agwcrop-bar"><button type="button" class="sk">Use whole photo</button><button type="button" class="rt">⟳ Rotate</button><button type="button" class="ok">✓ Done</button></div>';
+        document.body.appendChild(ov);
+        var stage = ov.querySelector('.agwcrop-s'), cv = ov.querySelector('canvas'), box = ov.querySelector('.agwcrop-box'), hs = ov.querySelectorAll('.agwcrop-h');
+        var sc = 1, ox = 0, oy = 0, W = 0, H = 0, r = null;
+        function lay(){
+          var iw = rot % 2 ? im.height : im.width, ih = rot % 2 ? im.width : im.height;
+          var sw = stage.clientWidth, sh = stage.clientHeight; sc = Math.min(sw / iw, sh / ih); W = Math.round(iw * sc); H = Math.round(ih * sc);
+          ox = Math.round((sw - W) / 2); oy = Math.round((sh - H) / 2);
+          cv.width = W; cv.height = H; cv.style.left = ox + 'px'; cv.style.top = oy + 'px';
+          var g = cv.getContext('2d'); g.save(); g.translate(W / 2, H / 2); g.rotate(rot * Math.PI / 2);
+          var dw = rot % 2 ? H : W, dh = rot % 2 ? W : H; g.drawImage(im, -dw / 2, -dh / 2, dw, dh); g.restore();
+          r = {x: 0, y: 0, w: W, h: H}; draw();
+        }
+        function draw(){
+          box.style.left = (ox + r.x) + 'px'; box.style.top = (oy + r.y) + 'px'; box.style.width = r.w + 'px'; box.style.height = r.h + 'px';
+          var pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
+          for(var i = 0; i < 4; i++){ hs[i].style.left = (ox + pts[i][0]) + 'px'; hs[i].style.top = (oy + pts[i][1]) + 'px'; }
+        }
+        var drag = null;
+        function pos(e){ var b = stage.getBoundingClientRect(); return {x: e.clientX - b.left - ox, y: e.clientY - b.top - oy}; }
+        stage.addEventListener('pointerdown', function(e){
+          var p = pos(e), k = e.target.getAttribute && e.target.getAttribute('data-k');
+          if(k !== null && k !== undefined && k !== '') drag = {k: +k};
+          else if(p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h) drag = {k: 'm', sx: p.x - r.x, sy: p.y - r.y};
+          else return;
+          stage.setPointerCapture(e.pointerId); e.preventDefault();
+        });
+        stage.addEventListener('pointermove', function(e){
+          if(!drag) return; var p = pos(e), m = 40;
+          p.x = Math.max(0, Math.min(W, p.x)); p.y = Math.max(0, Math.min(H, p.y));
+          var x1 = r.x, y1 = r.y, x2 = r.x + r.w, y2 = r.y + r.h;
+          if(drag.k === 'm'){ var nx = Math.max(0, Math.min(W - r.w, p.x - drag.sx)), ny = Math.max(0, Math.min(H - r.h, p.y - drag.sy)); r.x = nx; r.y = ny; draw(); return; }
+          if(drag.k === 0){ x1 = Math.min(p.x, x2 - m); y1 = Math.min(p.y, y2 - m); }
+          if(drag.k === 1){ x2 = Math.max(p.x, x1 + m); y1 = Math.min(p.y, y2 - m); }
+          if(drag.k === 2){ x2 = Math.max(p.x, x1 + m); y2 = Math.max(p.y, y1 + m); }
+          if(drag.k === 3){ x1 = Math.min(p.x, x2 - m); y2 = Math.max(p.y, y1 + m); }
+          r = {x: x1, y: y1, w: x2 - x1, h: y2 - y1}; draw();
+        });
+        stage.addEventListener('pointerup', function(){ drag = null; });
+        function close(res){ window.removeEventListener('resize', lay); ov.remove(); done(res); }
+        ov.querySelector('.sk').onclick = function(){ close(f); };
+        ov.querySelector('.rt').onclick = function(){ rot = (rot + 1) % 4; lay(); };
+        ov.querySelector('.ok').onclick = function(){
+          var k = 1 / sc, iw = rot % 2 ? im.height : im.width, ih = rot % 2 ? im.width : im.height;
+          var full = document.createElement('canvas'); full.width = iw; full.height = ih;
+          var g = full.getContext('2d'); g.translate(iw / 2, ih / 2); g.rotate(rot * Math.PI / 2); g.drawImage(im, -im.width / 2, -im.height / 2);
+          var cx = Math.round(r.x * k), cy = Math.round(r.y * k), cw = Math.max(1, Math.round(r.w * k)), ch = Math.max(1, Math.round(r.h * k));
+          var mx = Math.min(1, 2400 / Math.max(cw, ch)), out = document.createElement('canvas'); out.width = Math.round(cw * mx); out.height = Math.round(ch * mx);
+          out.getContext('2d').drawImage(full, cx, cy, cw, ch, 0, 0, out.width, out.height);
+          out.toBlob(function(b){ close(b ? new File([b], (f.name || 'photo').replace(/\.[^.]*$/, '') + '.jpg', {type: 'image/jpeg'}) : f); }, 'image/jpeg', 0.88);
+        };
+        window.addEventListener('resize', lay);
+        setTimeout(lay, 30);
+      };
+      im.src = URL.createObjectURL(f);
     });
   }
   function enhance(orig){
@@ -2168,9 +2241,11 @@ function startData(){
       sel.forEach(function(f, k){ var d = document.createElement('div'); d.className = 'agwpk-i';
         if(isImg(f)){ var im = document.createElement('img'); im.src = URL.createObjectURL(f); d.appendChild(im); } else d.textContent = f.name;
         var x = document.createElement('button'); x.type = 'button'; x.className = 'agwpk-x'; x.textContent = '×'; x.onclick = function(){ sel.splice(k, 1); sync(); };
-        d.appendChild(x); l.appendChild(d); });
+        d.appendChild(x);
+        if(isImg(f)){ var cr = document.createElement('button'); cr.type = 'button'; cr.className = 'agwpk-cr'; cr.textContent = '✂'; cr.title = 'Crop'; cr.onclick = function(){ cropFile(f).then(function(nf){ sel[k] = nf; sync(); }); }; d.appendChild(cr); }
+        l.appendChild(d); });
       var n = box.querySelector('.agwpk-n');
-      n.textContent = !sel.length ? '' : (sel.length + (sel.length > 1 ? ' files' : ' file') + ' ready' + (!multi && sel.length > 1 ? ' - the photos will be joined into one picture' : '') + '. Tap "Take photo" again for more.');
+      n.textContent = !sel.length ? '' : (sel.length + (sel.length > 1 ? ' files' : ' file') + ' ready' + (!multi && sel.length > 1 ? ' - the photos will be joined into one picture' : '') + '. Tap "Take photo" again for more, ✂ to crop.');
     }
     function put(files){ var dt = new DataTransfer(); files.forEach(function(f){ dt.items.add(f); }); orig.files = dt.files; orig.dispatchEvent(new Event('input', {bubbles:true})); orig.dispatchEvent(new Event('change', {bubbles:true})); }
     function sync(){
@@ -2189,7 +2264,7 @@ function startData(){
     function open(inp){ try{ window.__pk = Date.now(); }catch(e){} inp.value = ''; inp.click(); }
     box.querySelector('.agwpk-c').onclick = function(){ open(cam); };
     box.querySelector('.agwpk-f').onclick = function(){ open(pick); };
-    cam.onchange = function(){ add(cam.files); };
+    cam.onchange = function(){ var fs = Array.prototype.slice.call(cam.files || []); if(!fs.length) return; (function next(i, out){ if(i >= fs.length){ add(out); return; } if(!isImg(fs[i])){ out.push(fs[i]); next(i + 1, out); return; } cropFile(fs[i]).then(function(nf){ out.push(nf); next(i + 1, out); }); })(0, []); };
     pick.onchange = function(){ add(pick.files); };
   }
   function scan(){ var a = document.querySelectorAll('input[type=file]'); for(var i = 0; i < a.length; i++){ if(!a[i].dataset.agwpk) enhance(a[i]); } }
