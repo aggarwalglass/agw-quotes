@@ -242,7 +242,7 @@ function visitOut(v, d, msg) {
       FD.visit = null;
       if (V.oc === 'paid') { // straight into the receipt for this client
         S.client = { id: V.pid, name: V.client, city: '', balance: 0 }; S.mode = V.mode === 'UPI' ? 'upi' : (V.mode === 'Cheque' ? 'cheque' : 'cash');
-        S.amount = V.amount; S.photo = ''; S.shot = ''; S.key = rnd(32); S.fromVisit = true; getGeo(); return amountStep();
+        S.amount = V.amount; S.photo = ''; S.shot = ''; S.key = rnd(32); S.fromVisit = true; getGeo(); $('#ttl').textContent = 'Receipt'; return amountStep();
       }
       dayHome();
     } catch (e) { visitOut(v, d, e.message); }

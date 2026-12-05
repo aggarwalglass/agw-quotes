@@ -252,7 +252,7 @@ try:
                 bal = 0.0
             rows.append({'id': p.id, 'name': p.name or '', 'city': p.city or '', 'balance': round(bal, 2), 'beat': p.id in on_beat,
                          'done': p.id in seen})
-        rows.sort(key=lambda r: (r['done'], not r['beat'], (r['city'] or '').lower(), r['name'].lower()))
+        rows.sort(key=lambda r: (r['done'], not r['beat'], not r['city'], (r['city'] or '').lower(), r['name'].lower()))
         out = {'ok': True, 'clients': rows}
 
     elif op == 'start':
@@ -465,6 +465,10 @@ try:
                 'x_flags': '\n'.join(flags) or False}
         d.write(vals)
         recount(d)
+        miss = VIS.search([('x_day_id', '=', d.id), ('x_outcome', '=', 'paid'), ('x_receipt_id', '=', False)])
+        if miss:
+            flags += ['Payment Rs %s at %s noted but NO app receipt cut.' % (m.x_amount, m.x_partner_id.name) for m in miss]
+            d.write({'x_flags': '\n'.join(flags)})
         atts = [a for a in [attach('x_agw_fd_day', d, 'Closing meter %s %s.jpg' % (reading, today.strftime('%d-%m-%Y')), pic),
                             attach('x_agw_fd_day', d, 'Hotel bill %s.jpg' % today.strftime('%d-%m-%Y'), photo('hb', False, '')),
                             attach('x_agw_fd_day', d, 'Ticket %s.jpg' % today.strftime('%d-%m-%Y'), photo('tk', False, ''))] if a]
