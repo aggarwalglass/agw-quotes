@@ -884,7 +884,7 @@ function soDetail(o){
     </div>` : `<div class="row" style="margin:0 0 10px"><button class="btn" data-goopen="${esc(o.so)}" type="button">🧊 Place glass order</button></div>`;
   const M = state.goMsg && state.goMsg.so === o.so ? state.goMsg : null;
   return `<div class="detail">
-    ${M ? `<div class="banner ${M.err ? "err" : "ok"}" style="margin:0 0 10px"><b>${M.err ? "Not placed" : "Placed"}</b> — ${esc(M.text)}</div>` : ""}
+    ${M ? `<div class="banner ${M.err ? "err" : "ok"}" style="margin:0 0 10px"><b>${M.err ? "Not placed" : "Sent"}</b> — ${esc(M.text)}</div>` : ""}
     ${goHtml}
     ${o.glassText ? `<div class="banner ${o.glassStatus==="Received" ? "ok" : ""}" style="white-space:pre-line;margin:0 0 8px"><b>Glass</b>\n${esc(o.glassText)}</div>` :
       o.glassPending ? `<div class="banner" style="margin:0 0 8px"><b>Glass order pending</b> — not placed yet.</div>` : ""}
@@ -1229,8 +1229,8 @@ function bind(){
         }
         const r = await api("placeGlass", {so:o.id, vendor:Number(F.vendor), file, fname, mime, note:F.note || "", place:F.place !== false});
         state.goForm = null;
-        state.goMsg = {so:F.so, err:!r.placed, text: r.placed ? "Glass order " + r.no + " placed and mailed to the vendor." : r.placeError ? "Glass order saved as a DRAFT - it was NOT sent to the vendor. Reason: " + r.placeError : "Glass order saved as a DRAFT for the glass team - not sent to the vendor yet."};
-        toast(r.placed ? "Glass order placed" : "Saved as draft - not sent to the vendor");
+        state.goMsg = {so:F.so, err:!(r.placed || r.queued), text: r.queued ? "Glass order is being placed: Odoo gives it a GO number and mails it to the vendor within 1-2 minutes. Tap Refresh to see \"Glass: ordered\". If it cannot be placed, you get a To-Do in Odoo with the reason." : r.placed ? "Glass order " + r.no + " placed and mailed to the vendor." : r.placeError ? "Glass order saved as a DRAFT - it was NOT sent to the vendor. Reason: " + r.placeError : "Glass order saved as a DRAFT for the glass team - not sent to the vendor yet."};
+        toast(r.queued ? "Glass order sent for placing" : r.placed ? "Glass order placed" : "Saved as draft - not sent to the vendor");
         loadSales(true); if(state.gl) state.gl.at = 0;
       }catch(e){ F.busy = false; toast(String(e.message||e)); }
       render();
