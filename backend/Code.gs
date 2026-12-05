@@ -219,6 +219,8 @@ function handle_(req) {
     case 'advance': { var l3 = LockService.getScriptLock(); l3.waitLock(30000); try { return advance_(req, a); } finally { l3.releaseLock(); } }
     case 'mySales': return mySales_(req, a);
     case 'glassOrders': return glassOrders_(req, a);
+    case 'glassVendors': return glassVendors_(req, a);
+    case 'placeGlass': { var l4 = LockService.getScriptLock(); l4.waitLock(30000); try { return placeGlass_(req, a); } finally { l4.releaseLock(); } }
     case 'toOdoo': { var l2 = LockService.getScriptLock(); l2.waitLock(20000); try { return toOdoo_(req, a); } finally { l2.releaseLock(); } }
     default: return { error: 'Unknown action' };
   }
@@ -354,6 +356,25 @@ function mySales_(req, a) {
   } catch (e) {
     return { orders: [], error: String(e.message || e) };
   }
+}
+
+/* Pavas 5 Dec 2026 16:17: place a glass order from a sales order in the app (vendor + glass drawings sheet). Odoo makes the
+ * glass order as the salesperson (found by mobile), attaches the sheet (pieces are read from it within the hour) and, if asked,
+ * places it (mails the vendor). */
+function glassVendors_(req, a) {
+  try { var res = odooGet_({ op: 'go_vendors', phone: a.staff.phone || '' }); return { vendors: res.vendors || [] }; }
+  catch (e) { return { vendors: [], error: String(e.message || e) }; }
+}
+function placeGlass_(req, a) {
+  var so = Number(req.so || 0), v = Number(req.vendor || 0), data = String(req.file || '').replace(/^data:[^,]*,/, '');
+  if (!so) throw new Error('Sales order missing.');
+  if (!v) throw new Error('Pick the glass vendor.');
+  if (data.length < 100) throw new Error('Attach the glass drawings sheet.');
+  if (data.length > 6000000) throw new Error('The sheet is too large (max about 4 MB).');
+  var up = odooUpload_(data);
+  var res = odooGet_({ op: 'go_place', token: up.token, n: up.n, so: so, vendor: v, fname: String(req.fname || '').slice(0, 120),
+    mime: String(req.mime || '').slice(0, 100), note: String(req.note || '').slice(0, 500), place: req.place ? '1' : '', phone: a.staff.phone || '' });
+  return { ok: true, id: res.id, no: res.no, placed: !!res.placed, placeError: res.placeError || '' };
 }
 
 /* Pavas 5 Dec 2026: one glass orders list for everyone (TOSTEM + other orders + replacements). done = include received / cancelled. */
