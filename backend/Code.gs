@@ -218,6 +218,7 @@ function handle_(req) {
     case 'sheetValues': return sheetValues_(req, a);
     case 'advance': { var l3 = LockService.getScriptLock(); l3.waitLock(30000); try { return advance_(req, a); } finally { l3.releaseLock(); } }
     case 'mySales': return mySales_(req, a);
+    case 'glassOrders': return glassOrders_(req, a);
     case 'toOdoo': { var l2 = LockService.getScriptLock(); l2.waitLock(20000); try { return toOdoo_(req, a); } finally { l2.releaseLock(); } }
     default: return { error: 'Unknown action' };
   }
@@ -350,6 +351,16 @@ function mySales_(req, a) {
   try {
     var res = odooGet_({ op: 'mysales', phone: phone, limit: 500 });
     return { orders: res.orders || [], user: res.user || '' };
+  } catch (e) {
+    return { orders: [], error: String(e.message || e) };
+  }
+}
+
+/* Pavas 5 Dec 2026: one glass orders list for everyone (TOSTEM + other orders + replacements). done = include received / cancelled. */
+function glassOrders_(req, a) {
+  try {
+    var res = odooGet_({ op: 'glassorders', done: req.done ? '1' : '', limit: 300 });
+    return { orders: res.orders || [] };
   } catch (e) {
     return { orders: [], error: String(e.message || e) };
   }

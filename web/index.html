@@ -122,6 +122,7 @@ label.f > *{text-transform:none;letter-spacing:0;font-weight:400;font-size:15px}
     <button id="nav-quotes" data-view="quotes">Quotes</button>
     <button id="nav-products" data-view="products">Products</button>
     <button id="nav-sales" data-view="sales" hidden>Sales orders</button>
+    <button id="nav-glass" data-view="glass" hidden>Glass orders</button>
     <button id="nav-clients" data-view="clients">Clients</button>
     <button id="nav-options" data-view="options">Glass &amp; colours</button>
     <button id="nav-firm" data-view="firm">Firm details</button>
@@ -543,7 +544,7 @@ function deviceLabel(){ const u = navigator.userAgent;
 const gate = {state:"checking", isAdmin:false, me:null, msg:"", code:"", staff:[], devices:[], busy:false};
 const staffOf = id => gate.staff.find(x => x.id === id) || null;
 function spDefault(){ const m = gate.me; return m && (m.name || m.phone) ? {id:m.id, name:m.name || "", phone:m.phone || ""} : null; }
-function logout(msg){ state.salesProbe = false; state.salesOk = false; state.sales = null; sess.token = ""; lsSet("agwq.token", null); lsSet("agwq.me", null); clearTimeout(syncTimer);
+function logout(msg){ state.glassProbe = false; state.glassOk = false; state.gl = null; state.salesProbe = false; state.salesOk = false; state.sales = null; sess.token = ""; lsSet("agwq.token", null); lsSet("agwq.me", null); clearTimeout(syncTimer);
   Object.keys(store).forEach(k => delete store[k]); state.synced = false; syncSince = 0;
   gate.state = "login"; gate.msg = msg || ""; gate.me = null; gate.isAdmin = false; render(); }
 let pendingPoll = null;
@@ -623,6 +624,10 @@ function render(){
   const nav = $("nav"); if(nav) nav.hidden = gate.state!=="ok";
   const tb = $("#nav-team"); if(tb) tb.hidden = !gate.isAdmin;
   const sbn = $("#nav-sales"); if(sbn) sbn.hidden = !state.salesOk;
+  const gbn = $("#nav-glass"); if(gbn) gbn.hidden = !state.glassOk;
+  if(gate.state==="ok" && !state.glassProbe){ state.glassProbe = true;
+    api("glassOrders", {}).then(r => { state.glassOk = true; state.gl = {rows:r.orders || [], err:r.error || "", at:Date.now(), busy:false, done:false, q:"", f:""}; render(); })
+      .catch(e => { if(!/Unknown action/i.test(String(e.message || e))){ state.glassOk = true; render(); } }); }
   if(gate.state==="ok" && !state.salesProbe){ state.salesProbe = true;
     /* the tab shows only once the server knows "mySales" (older server versions answer "Unknown action") */
     api("mySales", {}).then(r => { state.salesOk = true; state.sales = {rows:r.orders || [], err:r.error || "", user:r.user || "", at:Date.now(), busy:false, staffId:"", q:""}; render(); })
@@ -633,6 +638,7 @@ function render(){
   const top = (state.error ? `<div class="banner err">${esc(state.error)}</div>` : "") + (!state.loaded && state.slow ? `<div class="banner">Can't reach the saved quotes yet. Check your connection; the list fills in when it connects.</div>` : "");
   if(state.view==="quotes") app.innerHTML = top + viewQuotes();
   else if(state.view==="sales") app.innerHTML = top + viewSales();
+  else if(state.view==="glass") app.innerHTML = top + viewGlassOrders();
   else if(state.view==="clients") app.innerHTML = top + viewClients();
   else if(state.view==="products") app.innerHTML = top + viewProducts();
   else if(state.view==="firm") app.innerHTML = top + viewFirm();
@@ -731,6 +737,48 @@ function viewSales(){
         <div class="amt">Rs. ${inr(o.amount||0,0)}</div>
       </div>`).join("") :
     `<div class="empty">${s ? `No order matches "${esc(S.q)}".` : "No sales orders waiting to be invoiced."}</div>`
+  }</div>`;
+}
+
+/* ---------- glass orders (Odoo, everyone) ---------- */
+function loadGlass(force){
+  const G = state.gl || (state.gl = {rows:null, err:"", busy:false, done:false, q:"", f:"", at:0});
+  if(G.busy || (!force && G.rows && Date.now() - G.at < 120000)) return;
+  G.busy = true; G.err = "";
+  api("glassOrders", G.done ? {done:1} : {}).then(r => { G.rows = r.orders || []; G.err = r.error || ""; G.at = Date.now(); })
+    .catch(e => { G.err = String(e.message || e); G.rows = G.rows || []; })
+    .finally(() => { G.busy = false; if(state.view==="glass") render(); });
+}
+function viewGlassOrders(){
+  const G = state.gl || (state.gl = {rows:null, err:"", busy:false, done:false, q:"", f:"", at:0});
+  if(!G.rows && !G.busy) setTimeout(() => loadGlass(false), 0);
+  const s = (G.q || "").toLowerCase();
+  const rows = (G.rows || []).filter(o => (!G.f || (G.f==="tostem" ? o.tostem : G.f==="other" ? !o.tostem : G.f==="repl" ? !!o.repl : G.f==="due" ? (o.state==="Ordered" || o.state==="Part received") : true))
+    && (!s || [o.no, o.client, o.vendor, o.so, o.lot].join(" ").toLowerCase().includes(s)));
+  const due = (G.rows || []).filter(o => o.state==="Ordered" || o.state==="Part received").length;
+  const cls = st => st==="Received" ? "Won" : st==="Cancelled" ? "Lost" : st==="Draft" ? "" : "Sent";
+  return `
+  <div class="row"><h1>Glass orders</h1><span class="spacer"></span>
+    <button class="btn" id="glRefresh" ${G.busy ? "disabled" : ""}>${G.busy ? "Loading…" : "Refresh"}</button></div>
+  <p class="note" style="margin-top:0">All glass orders in Odoo: TOSTEM, other orders and replacements. Receipts are entered in Odoo by the glass team.</p>
+  <div class="stats"><div><b>${(G.rows||[]).length}</b>${G.done ? "orders" : "open orders"}</div><div><b>${due}</b>waiting for glass</div></div>
+  <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
+    <input class="search" id="glSearch" type="search" placeholder="Search by glass order, client, vendor or order no." value="${esc(G.q||"")}" style="flex:1 1 220px;margin:0">
+    <label class="row note" for="glF" style="gap:6px">Show<select id="glF" style="width:auto">
+      ${[["","All"],["due","Waiting for glass"],["tostem","TOSTEM"],["other","Other orders"],["repl","Replacements"]].map(([v,t]) => `<option value="${v}" ${G.f===v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+    <label class="row note" style="gap:6px"><input type="checkbox" id="glDone" ${G.done ? "checked" : ""}> Include received / cancelled</label>
+  </div>
+  ${G.err ? `<div class="banner err">${esc(G.err)}</div>` : ""}
+  <div class="list">${
+    G.rows == null ? `<div class="empty">Loading glass orders from Odoo…</div>` :
+    rows.length ? rows.map(o => `
+      <div class="qrow" style="cursor:default">
+        <div><div class="qno">${esc(o.no)}</div><div class="qmeta">${fmtDate(o.date)}</div></div>
+        <div class="qname"><b>${esc(o.client || "")}</b><span class="qmeta">${esc([o.vendor, o.so, o.tostem ? "TOSTEM" : "", o.repl ? "Replacement" + (o.repl!=="yes" ? " for " + o.repl : "") : "", o.last ? "Last received " + fmtDate(o.last) : ""].filter(Boolean).join(" · "))}</span></div>
+        <span class="pill ${cls(o.state)}">${esc(o.state)}</span>
+        <div class="amt">${o.ok}/${o.pcs} pcs${o.bad ? ` <span class="qmeta">(${o.bad} defective)</span>` : ""}</div>
+      </div>`).join("") :
+    `<div class="empty">${s || G.f ? "No glass order matches." : "No open glass orders."}</div>`
   }</div>`;
 }
 
@@ -936,6 +984,13 @@ function viewFirm(){
 
 /* ---------- binding ---------- */
 function bind(){
+  if(state.view==="glass"){
+    const G = state.gl || {};
+    const rf = $("#glRefresh"); if(rf) rf.onclick = () => loadGlass(true);
+    const sq = $("#glSearch"); if(sq) sq.oninput = e => { G.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#glSearch"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
+    const gf = $("#glF"); if(gf) gf.onchange = e => { G.f = e.target.value; render(); };
+    const gd = $("#glDone"); if(gd) gd.onchange = e => { G.done = e.target.checked; G.rows = null; render(); loadGlass(true); };
+  }
   if(state.view==="sales"){
     const S = state.sales || {};
     const rf = $("#salesRefresh"); if(rf) rf.onclick = () => loadSales(true);
