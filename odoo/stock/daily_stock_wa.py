@@ -82,11 +82,8 @@ for key, title0 in TITLES:
         img = env['ir.actions.report']._run_wkhtmltoimage([html], 642, 70 + 41 * (len(rows) + (1 if last else 0)))[0]
         pics.append((title, len(allrows), gs, img, key))
 pids = env.context.get('agw_partner_ids') or [int(x) for x in (ICP.get_param('agw.stock.wa_partner_ids') or '').split(',') if x.strip().isdigit()]
-TPL = {'CLEAR': 'agw_stock_clear', 'BLACK': 'agw_stock_black', 'MIRROR': 'agw_stock_mirror'}
-tpls = {}
-for gk in TPL:
-    tpls[gk] = SU['whatsapp.template'].search([('template_name', '=', TPL[gk]), ('status', '=', 'approved')], limit=1)
-tpl = tpls['CLEAR'] and tpls['BLACK'] and tpls['MIRROR']
+LINE = {'CLEAR': 'Glass Clear Stock', 'BLACK': 'Glass Black / Brown Stock', 'MIRROR': 'Glass Mirror Stock'}
+tpl = SU['whatsapp.template'].search([('template_name', '=', 'agw_stock_list_daily'), ('status', '=', 'approved')], limit=1)
 sent = []
 if tpl and not env.context.get('agw_no_send'):
     for p in SU['res.partner'].browse(pids):
@@ -97,7 +94,7 @@ if tpl and not env.context.get('agw_no_send'):
             att = SU['ir.attachment'].create({'name': 'AGW Stock ' + title.split(' ')[0].title() + ' ' + now.strftime('%d-%m-%Y') + '.jpg',
                                              'raw': img, 'mimetype': 'image/jpeg', 'res_model': 'res.partner', 'res_id': p.id})
             comp = SU['whatsapp.composer'].with_context(active_model='res.partner', active_ids=[p.id]).create({
-                'wa_template_id': tpls[gk].id, 'res_model': 'res.partner', 'res_ids': str([p.id]), 'phone': phone, 'attachment_id': att.id})
+                'wa_template_id': tpl.id, 'res_model': 'res.partner', 'res_ids': str([p.id]), 'phone': phone, 'attachment_id': att.id, 'free_text_1': LINE[gk]})
             comp.action_send_whatsapp_template()
         sent.append(p.name)
 action = {'agw': {'sent': sent, 'template': bool(tpl), 'groups': [[t, n, s] for t, n, s, i, k in pics]}}
