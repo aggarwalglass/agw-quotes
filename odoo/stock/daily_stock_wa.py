@@ -82,7 +82,7 @@ for key, title0 in TITLES:
         img = env['ir.actions.report']._run_wkhtmltoimage([html], 642, 70 + 41 * (len(rows) + (1 if last else 0)))[0]
         pics.append((title, len(allrows), gs, img))
 pids = env.context.get('agw_partner_ids') or [int(x) for x in (ICP.get_param('agw.stock.wa_partner_ids') or '').split(',') if x.strip().isdigit()]
-tpl = SU['whatsapp.template'].search([('template_name', '=', 'agw_daily_stock'), ('status', '=', 'approved')], limit=1)
+tpl = SU['whatsapp.template'].search([('template_name', '=', 'agw_daily_stock_v2'), ('status', '=', 'approved')], limit=1)
 sent = []
 if tpl and not env.context.get('agw_no_send'):
     for p in SU['res.partner'].browse(pids):
@@ -94,7 +94,7 @@ if tpl and not env.context.get('agw_no_send'):
                                              'raw': img, 'mimetype': 'image/jpeg', 'res_model': 'res.partner', 'res_id': p.id})
             comp = SU['whatsapp.composer'].with_context(active_model='res.partner', active_ids=[p.id]).create({
                 'wa_template_id': tpl.id, 'res_model': 'res.partner', 'res_ids': str([p.id]), 'phone': phone, 'attachment_id': att.id,
-                'free_text_1': title.title(), 'free_text_2': stamp, 'free_text_3': '%d items, %d sheets' % (n, s)})
+                'free_text_1': title.title(), 'free_text_2': '%d items, %d sheets' % (n, s)})
             comp.action_send_whatsapp_template()
         sent.append(p.name)
 action = {'agw': {'sent': sent, 'template': bool(tpl), 'groups': [[t, n, s] for t, n, s, i in pics]}}
