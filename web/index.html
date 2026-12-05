@@ -863,7 +863,7 @@ function glassPill(o){
   const g = o.glassStatus || "";
   if(!g) return "";
   const cls = g==="Received" ? "gReceived" : g==="Not placed" ? "gNot" : g==="Part received" ? "gPart" : g==="Ordered" ? "gOrdered" : "gDraft";
-  return `<span class="pill ${cls}">Glass: ${esc(g==="Not placed" ? "order pending" : g.toLowerCase())}</span>`;
+  return `<span class="pill ${cls}">Glass: ${esc(g==="Not placed" ? "order pending" : g==="Draft" ? "draft, not sent" : g.toLowerCase())}</span>`;
 }
 function soDetail(o){
   const L = o.lines;
@@ -882,7 +882,9 @@ function soDetail(o){
       <div class="note" style="margin-top:4px">The pieces are read from the sheet within the hour. Untick to keep it as a draft for the glass team.</div>
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="go-send" type="button">${F.busy ? "Sending…" : "Place glass order"}</button><button class="btn ghost" id="go-cancel" type="button">Cancel</button></div>
     </div>` : `<div class="row" style="margin:0 0 10px"><button class="btn" data-goopen="${esc(o.so)}" type="button">🧊 Place glass order</button></div>`;
+  const M = state.goMsg && state.goMsg.so === o.so ? state.goMsg : null;
   return `<div class="detail">
+    ${M ? `<div class="banner ${M.err ? "err" : "ok"}" style="margin:0 0 10px"><b>${M.err ? "Not placed" : "Placed"}</b> — ${esc(M.text)}</div>` : ""}
     ${goHtml}
     ${o.glassText ? `<div class="banner ${o.glassStatus==="Received" ? "ok" : ""}" style="white-space:pre-line;margin:0 0 8px"><b>Glass</b>\n${esc(o.glassText)}</div>` :
       o.glassPending ? `<div class="banner" style="margin:0 0 8px"><b>Glass order pending</b> — not placed yet.</div>` : ""}
@@ -1227,7 +1229,8 @@ function bind(){
         }
         const r = await api("placeGlass", {so:o.id, vendor:Number(F.vendor), file, fname, mime, note:F.note || "", place:F.place !== false});
         state.goForm = null;
-        toast(r.placed ? "Glass order " + r.no + " placed and mailed to the vendor" : r.placeError ? "Glass order saved as draft. Not mailed: " + r.placeError : "Glass order saved as draft for the glass team");
+        state.goMsg = {so:F.so, err:!r.placed, text: r.placed ? "Glass order " + r.no + " placed and mailed to the vendor." : r.placeError ? "Glass order saved as a DRAFT - it was NOT sent to the vendor. Reason: " + r.placeError : "Glass order saved as a DRAFT for the glass team - not sent to the vendor yet."};
+        toast(r.placed ? "Glass order placed" : "Saved as draft - not sent to the vendor");
         loadSales(true); if(state.gl) state.gl.at = 0;
       }catch(e){ F.busy = false; toast(String(e.message||e)); }
       render();
