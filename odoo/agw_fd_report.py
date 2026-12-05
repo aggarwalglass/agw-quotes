@@ -96,9 +96,9 @@ else:
     html = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Field report</title>'
             '<style>body{font:14px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;background:#f7f5f1;margin:0;color:#141414}header{background:#111;color:#fff;padding:12px 16px;font-weight:700;display:flex;justify-content:space-between;align-items:center}'
             'header a{color:#d9c39a;text-decoration:none;margin-left:12px}main{max-width:820px;margin:0 auto;padding:12px}.card{background:#fff;border:1px solid #e4e0d8;border-radius:12px;padding:14px;margin-bottom:12px}h2{margin:0 0 8px;font-size:17px}'
-            '.bad{background:#fdecea;color:#b3261e;padding:8px 10px;border-radius:8px;margin-bottom:8px}table{width:100%;border-collapse:collapse;margin-top:8px}'
+            '.bad{background:#fdecea;color:#b3261e;padding:8px 10px;border-radius:8px;margin-bottom:8px}table{width:100%%;border-collapse:collapse;margin-top:8px}'
             '.t td,.t th{border:1px solid #d8d2c6;padding:5px 6px;vertical-align:top}.t th{background:#efe9dc;font-size:12px;text-align:left}.t td:first-child{text-align:center;width:28px}'
-            '.kv td{padding:4px;border-bottom:1px solid #f0ece4}.kv td:first-child{color:#6b6b6b;width:38%}.r{color:#b3261e}.note{color:#6b6b6b;font-size:13px}a{color:#8a5d12}</style></head>'
+            '.kv td{padding:4px;border-bottom:1px solid #f0ece4}.kv td:first-child{color:#6b6b6b;width:38%%}.r{color:#b3261e}.note{color:#6b6b6b;font-size:13px}a{color:#8a5d12}</style></head>'
             '<body><header><span>Field report · %s</span><span><a href="?date=%s">&larr; Prev</a><a href="?date=%s">Next &rarr;</a></span></header><main>%s</main></body></html>') % (
         day.strftime('%d %b %Y'), prev, nxt, ''.join(cards))
     response = request.make_response(html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
