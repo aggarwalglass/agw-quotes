@@ -980,7 +980,18 @@ function goDetail(o){
   const P = o.pieces;
   const canAct = o.id && !o.tostem && ["Ordered","Part received","On hold"].includes(o.state);
   const GA = state.goAct && String(state.goAct.id) === String(o.id) ? state.goAct : null;
-  const actHtml = !canAct ? "" : GA && GA.kind === "revise" ? `<div style="margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
+  const V2 = (state.goVendors || []).filter(v => v.name !== o.vendor);
+  const moveHtml = GA && GA.kind === "move" ? `<div style="margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
+      <b>Move pieces to another vendor</b>
+      <label class="f" style="margin-top:8px">New vendor<select id="gm-v"><option value="">${V2.length ? "Pick the vendor" : "Loading vendors…"}</option>${V2.map(v => `<option value="${v.id}" ${String(GA.vendor)===String(v.id) ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label>
+      <div class="note" style="margin-top:8px">Pieces to move (still to come from ${esc(o.vendor || "the vendor")}):</div>
+      <table class="dt"><thead><tr><th>Window</th><th>Glass</th><th class="num">W × H</th><th class="num">Pending</th><th class="num">Move</th></tr></thead><tbody>${(o.pieces||[]).filter(p => p.pend > 0).map(p => `
+        <tr><td>${esc(p.win||"")}</td><td>${esc(p.g||"")}</td><td class="num">${p.w} × ${p.h}</td><td class="num">${p.pend}</td>
+        <td class="num"><input class="gm-q" data-lid="${p.id}" type="number" min="0" max="${p.pend}" value="${GA.moves && GA.moves[p.id] != null ? GA.moves[p.id] : p.pend}" style="width:64px;text-align:right"></td></tr>`).join("") || `<tr><td colspan="5" class="note">No pieces pending.</td></tr>`}</tbody></table>
+      <label class="row note" style="gap:6px;margin-top:8px"><input type="checkbox" id="gm-n" ${GA.notify !== false ? "checked" : ""}> Mail ${esc(o.vendor || "the current vendor")} to cancel these pieces</label>
+      <div class="note">The new vendor gets a new glass order (mailed now) with only these pieces.</div>
+      <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="gm-send" type="button">${GA.busy ? "Sending…" : "Move pieces"}</button><button class="btn ghost" id="ga-x" type="button">Close</button></div></div>` : "";
+  const actHtml = !canAct ? "" : GA && GA.kind === "move" ? moveHtml : GA && GA.kind === "revise" ? `<div style="margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
       <b>Send revised order to the vendor</b>
       <label class="f" style="margin-top:8px">Revised sheet (photo, PDF or Excel)<input id="ga-file" type="file" multiple accept="image/*,.pdf,.xls,.xlsx,.csv"></label>
       <label class="f" style="margin-top:8px">What changed<textarea id="ga-note" rows="2" placeholder="e.g. W5 cancelled, W2 size changed">${esc(GA.note||"")}</textarea></label>
@@ -988,6 +999,7 @@ function goDetail(o){
     : `<div class="row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">
       ${o.state !== "On hold" ? `<button class="btn" data-ga="hold" data-gid="${o.id}" type="button">⏸ Hold</button>` : `<button class="btn" data-ga="release" data-gid="${o.id}" type="button">▶ Release hold</button>`}
       ${o.state !== "On hold" ? `<button class="btn" data-ga="revise" data-gid="${o.id}" type="button">✏️ Send revision</button>` : ""}
+      ${o.state !== "On hold" && !o.repl && (o.pieces||[]).some(p => p.pend > 0) ? `<button class="btn" data-ga="move" data-gid="${o.id}" type="button">↪ Move to another vendor</button>` : ""}
       <button class="btn ghost danger" data-ga="cancel" data-gid="${o.id}" type="button">✖ Cancel order</button></div>`;
   const GM = state.goActMsg && String(state.goActMsg.id) === String(o.id) ? state.goActMsg : null;
   return `<div class="detail">
@@ -1350,6 +1362,7 @@ function bind(){
     document.querySelectorAll("[data-ga]").forEach(b => b.onclick = async () => {
       const act = b.getAttribute("data-ga"), id = b.getAttribute("data-gid");
       if(act === "revise"){ state.goAct = {id, kind:"revise"}; render(); return; }
+      if(act === "move"){ state.goAct = {id, kind:"move", moves:{}}; needVendors(); render(); return; }
       const q = act === "hold" ? "Put this glass order on hold? A hold mail goes to the vendor." : act === "release" ? "Release the hold? A go-ahead mail goes to the vendor." : "Cancel this glass order? A cancellation mail goes to the vendor.";
       if(!confirm(q)) return;
       b.disabled = true;
@@ -1358,6 +1371,22 @@ function bind(){
       render();
     });
     const gx = $("#ga-x"); if(gx) gx.onclick = () => { state.goAct = null; render(); };
+    const gmv = $("#gm-v"); if(gmv) gmv.onchange = e => { state.goAct.vendor = e.target.value; };
+    const gmn = $("#gm-n"); if(gmn) gmn.onchange = e => { state.goAct.notify = e.target.checked; };
+    document.querySelectorAll(".gm-q").forEach(i => i.oninput = () => { state.goAct.moves[i.getAttribute("data-lid")] = i.value; });
+    const gms = $("#gm-send"); if(gms) gms.onclick = async () => {
+      const A = state.goAct; if(A.busy) return;
+      const vendor = ($("#gm-v")||{}).value, moves = {}; let tot = 0;
+      document.querySelectorAll(".gm-q").forEach(i => { const q = Math.max(0, parseInt(i.value || "0", 10) || 0); if(q){ moves[i.getAttribute("data-lid")] = q; tot += q; } });
+      if(!vendor){ toast("Pick the new vendor"); return; }
+      if(!tot){ toast("Enter how many pieces to move"); return; }
+      if(!confirm("Move " + tot + " piece(s) to the new vendor? A new glass order is mailed to them now.")) return;
+      A.busy = true; render();
+      try{ await glassOp("go_action", {id:A.id, act:"move", vendor, notify:(($("#gm-n")||{}).checked !== false) ? "1" : "", moves:JSON.stringify(moves)});
+        state.goAct = null; state.goActMsg = {id:A.id, text:"Move sent: Odoo makes the new glass order with the new vendor and mails it within 1-2 minutes" + ((($("#gm-n")||{}).checked !== false) ? ", and tells the current vendor to cancel those pieces" : "") + ". Tap Refresh to see it. If it cannot, you get a To-Do in Odoo."}; }
+      catch(e){ A.busy = false; toast(String(e.message||e)); }
+      render();
+    };
     const gn2 = $("#ga-note"); if(gn2) gn2.oninput = e => { state.goAct.note = e.target.value; };
     const gs2 = $("#ga-send"); if(gs2) gs2.onclick = async () => {
       const A = state.goAct; if(A.busy) return;
