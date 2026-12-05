@@ -115,7 +115,7 @@ def mapurl(lat, lng):
     return ('https://maps.google.com/?q=%s,%s' % (lat, lng)) if (lat or lng) else ''
 
 
-def zone_check(u, key, what):
+def zone_check(u, key, what, what_hi):
     """Returns the place name, or raises when the phone is outside every allowed place for this user."""
     zones = jparam(key, '{}').get(str(u.id))
     lat, lng, acc = gps()
@@ -132,7 +132,7 @@ def zone_check(u, key, what):
             return z['name']
     names = ' / '.join([z['name'] for z in zones])
     raise UserError('%s is allowed only from %s. You are about %s km from %s. '
-                    '%s सिर्फ़ %s से ही होगा।' % (what, names, int(round(bestd)), best['name'], what, names))
+                    '%s सिर्फ़ %s से ही होगी। आप %s से लगभग %s किमी दूर हैं।' % (what, names, int(round(bestd)), best['name'], what_hi, names, best['name'], int(round(bestd))))
 
 
 def open_day(u):
@@ -273,7 +273,7 @@ try:
             if need_meter and reading <= 0:
                 raise UserError('Type the opening meter reading. मीटर रीडिंग लिखें।')
             pic = photo('ph', need_meter, 'Take the photo of the meter. मीटर की फोटो लें।')
-            place = zone_check(u, 'agw.fd.zones', 'Starting the day')
+            place = zone_check(u, 'agw.fd.zones', 'Starting the day', 'दिन की शुरुआत')
             flags = []
             lc = last_close(u, veh) if need_meter else 0
             if need_meter and lc:
@@ -423,7 +423,7 @@ try:
         if need_meter and reading < (d.x_start_reading or 0):
             raise UserError('Closing reading %s is less than the opening reading %s. Check the meter.' % (reading, d.x_start_reading))
         pic = photo('ph', need_meter, 'Take the photo of the meter. मीटर की फोटो लें।')
-        place = zone_check(u, 'agw.fd.end_zones', 'Ending the day')
+        place = zone_check(u, 'agw.fd.end_zones', 'Ending the day', 'दिन की समाप्ति')
         lat, lng, acc = gps()
         km = (reading - (d.x_start_reading or 0)) if need_meter else 0
         rate = num(ICP.get_param('agw.fd.bike_rate') or 3) if veh == 'bike' else 0.0
