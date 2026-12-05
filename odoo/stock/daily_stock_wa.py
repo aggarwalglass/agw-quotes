@@ -60,14 +60,14 @@ for key, title in TITLES:
         i += 1
         s += qty
     html = ('<html><head><meta charset="utf-8"><style>body{margin:0;font-family:DejaVu Sans,Arial,sans-serif}'
-            'table{border-collapse:collapse;width:600px}td{border:1px solid #000;padding:5px 7px;font-size:21px}'
-            '.h{background:#1f4e79;color:#fff;border:none;font-size:25px;font-weight:bold;padding:8px 9px 2px}'
-            '.h2{background:#1f4e79;color:#dce6f1;border:none;font-size:19px;padding:0 9px 9px}'
+            'table{border-collapse:collapse;width:640px}td{border:1px solid #000;padding:5px 7px;font-size:24px}'
+            '.h{background:#1f4e79;color:#fff;border:none;font-size:27px;font-weight:bold;padding:8px 9px 2px}'
+            '.h2{background:#1f4e79;color:#dce6f1;border:none;font-size:20px;padding:0 9px 9px}'
             '.q{text-align:right;width:60px}.u{color:#1f4e79;width:70px}.t td{background:#dce6f1;font-weight:bold}</style></head><body>'
             '<table><tr><td class="h" colspan="3">AGW STOCK - ' + title + '</td></tr>'
             '<tr><td class="h2" colspan="3">' + stamp + ' - sheets in hand</td></tr>' + body +
             '<tr class="t"><td>TOTAL (' + str(len(rows)) + ' items)</td><td class="q">' + str(s) + '</td><td></td></tr></table></body></html>')
-    img = env['ir.actions.report']._run_wkhtmltoimage([html], 602, 110 + 38 * (len(rows) + 1))[0]
+    img = env['ir.actions.report']._run_wkhtmltoimage([html], 642, 86 + 37 * (len(rows) + 1))[0]
     pics.append((title, len(rows), s, img))
 pids = env.context.get('agw_partner_ids') or [int(x) for x in (ICP.get_param('agw.stock.wa_partner_ids') or '').split(',') if x.strip().isdigit()]
 tpl = SU['whatsapp.template'].search([('template_name', '=', 'agw_daily_stock'), ('status', '=', 'approved')], limit=1)
