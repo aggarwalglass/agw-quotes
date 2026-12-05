@@ -67,7 +67,7 @@ for key, title in TITLES:
             '<table><tr><td class="h" colspan="3">AGW STOCK - ' + title + '</td></tr>'
             '<tr><td class="h2" colspan="3">' + stamp + ' - sheets in hand</td></tr>' + body +
             '<tr class="t"><td>TOTAL (' + str(len(rows)) + ' items)</td><td class="q">' + str(s) + '</td><td></td></tr></table></body></html>')
-    img = env['ir.actions.report']._run_wkhtmltoimage([html], 642, 86 + 37 * (len(rows) + 1))[0]
+    img = env['ir.actions.report']._run_wkhtmltoimage([html], 642, 104 + 41 * (len(rows) + 1))[0]
     pics.append((title, len(rows), s, img))
 pids = env.context.get('agw_partner_ids') or [int(x) for x in (ICP.get_param('agw.stock.wa_partner_ids') or '').split(',') if x.strip().isdigit()]
 tpl = SU['whatsapp.template'].search([('template_name', '=', 'agw_daily_stock'), ('status', '=', 'approved')], limit=1)
