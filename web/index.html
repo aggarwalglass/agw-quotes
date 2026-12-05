@@ -1228,6 +1228,7 @@ function bind(){
           file = await new Promise((ok, bad) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = () => bad(new Error("Could not read the file")); fr.readAsDataURL(f); });
         }
         const r = await api("placeGlass", {so:o.id, vendor:Number(F.vendor), file, fname, mime, note:F.note || "", place:F.place !== false});
+        if(F.place !== false && !r.placed && !r.placeError) r.queued = true;
         state.goForm = null;
         state.goMsg = {so:F.so, err:!(r.placed || r.queued), text: r.queued ? "Glass order is being placed: Odoo gives it a GO number and mails it to the vendor within 1-2 minutes. Tap Refresh to see \"Glass: ordered\". If it cannot be placed, you get a To-Do in Odoo with the reason." : r.placed ? "Glass order " + r.no + " placed and mailed to the vendor." : r.placeError ? "Glass order saved as a DRAFT - it was NOT sent to the vendor. Reason: " + r.placeError : "Glass order saved as a DRAFT for the glass team - not sent to the vendor yet."};
         toast(r.queued ? "Glass order sent for placing" : r.placed ? "Glass order placed" : "Saved as draft - not sent to the vendor");
