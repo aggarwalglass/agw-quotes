@@ -128,6 +128,7 @@ html,body{overscroll-behavior-y:contain}
     <button id="nav-products" data-view="products">Products</button>
     <button id="nav-sales" data-view="sales" hidden>Sales orders</button>
     <button id="nav-glass" data-view="glass" hidden>Glass orders</button>
+    <button id="nav-rfq" data-view="rfq" hidden>Glass quote requests</button>
     <button id="nav-clients" data-view="clients">Clients</button>
     <button id="nav-options" data-view="options">Glass &amp; colours</button>
     <button id="nav-firm" data-view="firm">Firm details</button>
@@ -785,6 +786,7 @@ function render(){
   const tb = $("#nav-team"); if(tb) tb.hidden = !gate.isAdmin;
   const sbn = $("#nav-sales"); if(sbn) sbn.hidden = !state.salesOk;
   const gbn = $("#nav-glass"); if(gbn) gbn.hidden = !state.glassOk;
+  const rbn = $("#nav-rfq"); if(rbn) rbn.hidden = !state.salesOk;
   if(gate.state==="ok" && !state.glassProbe){ state.glassProbe = true;
     api("glassOrders", {}).then(r => { state.glassOk = true; state.gl = {rows:r.orders || [], err:r.error || "", at:Date.now(), busy:false, done:false, q:"", f:""}; render(); })
       .catch(e => { if(!/Unknown action/i.test(String(e.message || e))){ state.glassOk = true; render(); } }); }
@@ -799,6 +801,7 @@ function render(){
   if(state.view==="quotes") app.innerHTML = top + viewQuotes();
   else if(state.view==="sales") app.innerHTML = top + viewSales();
   else if(state.view==="glass") app.innerHTML = top + viewGlassOrders();
+  else if(state.view==="rfq") app.innerHTML = top + viewRfq();
   else if(state.view==="clients") app.innerHTML = top + viewClients();
   else if(state.view==="products") app.innerHTML = top + viewProducts();
   else if(state.view==="firm") app.innerHTML = top + viewFirm();
@@ -827,6 +830,7 @@ function viewQuotes(){
   return `
   <div class="row"><h1>Quotations</h1><span class="spacer"></span>
     <button class="btn" id="exportCsv" ${state.quotes.length?"":"disabled"}>Export for Odoo (CSV)</button>
+    ${state.salesOk ? `<button class="btn" id="rfqHome">📨 Request glass quote</button>` : ""}
     <button class="btn primary" id="newQ">New quote</button></div>
   <div class="stats"><div><b>${list.length}</b>${filtered ? "quotes shown" : "quotes"}</div><div><b>Rs. ${inr(totalOpen,0)}</b>sent, awaiting reply</div><div><b>Rs. ${inr(won,0)}</b>won</div><div><b>Rs. ${inr(list.reduce((a,q)=>a+tot.get(q),0),0)}</b>total value</div></div>
   <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
@@ -865,6 +869,84 @@ function glassPill(o){
   const cls = g==="Received" ? "gReceived" : g==="Not placed" ? "gNot" : g==="Part received" ? "gPart" : g==="Ordered" ? "gOrdered" : "gDraft";
   return `<span class="pill ${cls}">Glass: ${esc(g==="Not placed" ? "order pending" : g==="Draft" ? "draft, not sent" : g.toLowerCase())}</span>`;
 }
+/* ---------- glass quote requests (Pavas 5 Dec 2026 17:02) ---------- */
+function glassOp(op, p, files){ return api("glassOp", {op, p:p || {}, files:files || []}); }
+function loadRfq(force){
+  const R = state.rfq || (state.rfq = {rows:null, err:"", busy:false, at:0, q:""});
+  if(R.busy || (!force && R.rows && Date.now() - R.at < 60000)) return;
+  R.busy = true; R.err = "";
+  glassOp("rfq_list", {}).then(r => { R.rows = r.requests || []; R.at = Date.now(); })
+    .catch(e => { R.err = String(e.message || e); R.rows = R.rows || []; })
+    .finally(() => { R.busy = false; if(state.view==="rfq") render(); });
+}
+function needVendors(){ if(!state.goVendors || !state.goVendors.length) api("glassVendors", {}).then(r => { state.goVendors = r.vendors || []; if(r.error) toast(r.error); render(); }).catch(e => toast(String(e.message||e))); }
+function salesOpts(sel){ const rows = (state.sales && state.sales.rows) || []; return `<option value="">${rows.length ? "No sales order yet" : "No sales orders loaded"}</option>` + rows.map(o => `<option value="${o.id}" ${String(sel)===String(o.id) ? "selected" : ""}>${esc(o.so)} · ${esc(o.client || "")}</option>`).join(""); }
+async function filesToData(list){
+  const out = [];
+  for(const f of list){
+    if(/^image\//.test(f.type || "")){
+      const d = await new Promise((ok, bad) => { const img = new Image(), url = URL.createObjectURL(f);
+        img.onload = () => { const sc = Math.min(1, 2000/Math.max(img.width, img.height)), cv = document.createElement("canvas");
+          cv.width = Math.round(img.width*sc); cv.height = Math.round(img.height*sc); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+          URL.revokeObjectURL(url); ok(cv.toDataURL("image/jpeg", 0.8)); };
+        img.onerror = () => bad(new Error("Could not read a picture")); img.src = url; });
+      out.push({data:d, fname:(f.name || "photo").replace(/\.[^.]*$/, "") + ".jpg", mime:"image/jpeg"});
+    } else {
+      if(f.size > 4200000) throw new Error(f.name + " is too large (max about 4 MB)");
+      const d = await new Promise((ok, bad) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = () => bad(new Error("Could not read " + f.name)); fr.readAsDataURL(f); });
+      out.push({data:d, fname:f.name || "file", mime:f.type || "application/octet-stream"});
+    }
+  }
+  return out;
+}
+function viewRfq(){
+  const R = state.rfq || (state.rfq = {rows:null, err:"", busy:false, at:0, q:""});
+  if(!R.rows && !R.busy) setTimeout(() => loadRfq(false), 0);
+  const N = state.rfqNew;
+  const V = state.goVendors || [];
+  const s = (R.q || "").toLowerCase();
+  const rows = (R.rows || []).filter(r => !s || [r.no, r.client, r.so, r.by, (r.lines||[]).map(l => l.vendor).join(" ")].join(" ").toLowerCase().includes(s));
+  const pill = st => st==="confirmed" ? "Won" : st==="cancel" ? "Lost" : st==="quoted" ? "gPart" : "Sent";
+  const form = !N ? "" : `<div style="margin:0 0 12px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
+    <b>New glass quote request</b>
+    <label class="f" style="margin-top:8px">Client name (required)<input id="rq-client" value="${esc(N.client || "")}" placeholder="Client name"></label>
+    <label class="f" style="margin-top:8px">Sales order (optional)<select id="rq-so">${salesOpts(N.so)}</select></label>
+    <div class="f" style="margin-top:8px">Vendors (pick one or more)<div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">${V.length ? V.map(v => `<label class="row note" style="gap:6px"><input type="checkbox" class="rq-v" value="${v.id}" ${(N.vendors||[]).includes(String(v.id)) ? "checked" : ""}> ${esc(v.name)}</label>`).join("") : `<span class="note">Loading vendors…</span>`}</div></div>
+    <label class="f" style="margin-top:8px">Glass drawings sheet(s) (photos, PDF or Excel)<input id="rq-files" type="file" multiple accept="image/*,.pdf,.xls,.xlsx,.csv"></label>
+    <label class="f" style="margin-top:8px">Note for the vendors (optional)<textarea id="rq-note" rows="2" placeholder="e.g. glass type, delivery">${esc(N.note || "")}</textarea></label>
+    <div class="note" style="margin-top:4px">Each vendor gets its own mail asking for a quotation (not an order). Their quotes come back here.</div>
+    <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="rq-send" type="button">${N.busy ? "Sending…" : "Send request"}</button><button class="btn ghost" id="rq-x" type="button">Cancel</button></div></div>`;
+  return `
+  <div class="row"><h1>Glass quote requests</h1><span class="spacer"></span>
+    <button class="btn" id="rqRefresh" ${R.busy ? "disabled" : ""}>${R.busy ? "Loading…" : "Refresh"}</button>
+    ${N ? "" : `<button class="btn primary" id="rqNew">📨 New request</button>`}</div>
+  <p class="note" style="margin-top:0">Ask glass vendors for a quotation. When a quote arrives, open it, then confirm the order with one vendor (the glass order is placed with them) or cancel the request.</p>
+  ${state.rfqMsg ? `<div class="banner ${state.rfqMsg.err ? "err" : "ok"}">${esc(state.rfqMsg.text)}</div>` : ""}
+  ${form}
+  <input class="search" id="rqSearch" type="search" placeholder="Search by request no., client, vendor or order no." value="${esc(R.q||"")}" style="margin:0 0 8px">
+  ${R.err ? `<div class="banner err">${esc(R.err)}</div>` : ""}
+  <div class="list">${
+    R.rows == null ? `<div class="empty">Loading quote requests…</div>` :
+    rows.length ? rows.map(r => {
+      const open = r.st !== "confirmed" && r.st !== "cancel";
+      const C = state.rfqConf && state.rfqConf.rq === r.id ? state.rfqConf : null;
+      return `<div class="detail" style="border-top:1px solid var(--line);background:none">
+      <div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(r.no)}</b><span class="note">${fmtDate(r.date)}</span><span class="spacer"></span><span class="pill ${pill(r.st)}">${esc(r.busy ? "Working…" : r.state)}</span></div>
+      <div><b>${esc(r.client)}</b><span class="qmeta"> ${esc([r.so ? "Order " + r.so : "", r.by ? "by " + r.by : "", r.tostem ? "TOSTEM" : "", r.go ? "Glass order " + r.go : ""].filter(Boolean).join(" · "))}</span></div>
+      ${r.note ? `<div class="note" style="white-space:pre-line">${esc(r.note)}</div>` : ""}
+      <table class="dt" style="margin-top:6px"><thead><tr><th>Vendor</th><th>Status</th><th>Quote</th><th></th></tr></thead><tbody>${(r.lines||[]).map(l => `
+        <tr><td>${esc(l.vendor)}</td><td>${esc(l.state)}${l.date ? `<div class="qmeta">${fmtDate(l.date)}</div>` : ""}</td>
+        <td>${(l.quotes||[]).map(q => `<button class="btn ghost" style="padding:4px 8px;margin:2px" data-rqfile="${q.id}" type="button">📄 ${esc(q.name.length > 18 ? q.name.slice(0,16) + "…" : q.name)}</button>`).join("") || `<span class="qmeta">—</span>`}</td>
+        <td>${open && !r.busy && (l.st === "sent" || l.st === "quoted") ? `<button class="btn" style="padding:6px 10px" data-rqconf="${l.id}" data-rq="${r.id}" type="button">Confirm</button>` : ""}</td></tr>`).join("")}</tbody></table>
+      ${C ? `<div style="margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:var(--r)"><b>Confirm the order with ${esc(C.vendor)}?</b>
+          <div class="note">The glass order is placed with this vendor (order mail goes now); the other vendors are closed.</div>
+          ${r.soId ? "" : `<label class="f" style="margin-top:6px">Sales order (needed to place the glass order)<select id="rc-so">${salesOpts(C.so)}</select></label>`}
+          <div class="row" style="margin-top:8px;gap:8px"><button class="btn" id="rc-ok" type="button">${C.busy ? "Sending…" : "Yes, place the order"}</button><button class="btn ghost" id="rc-x" type="button">No</button></div></div>` : ""}
+      ${open && !r.busy ? `<div class="row" style="margin-top:6px"><button class="btn ghost danger" data-rqcancel="${r.id}" type="button">Cancel request</button></div>` : ""}
+      </div>`; }).join("") :
+    `<div class="empty">${s ? "No request matches." : "No glass quote requests yet."}</div>`
+  }</div>`;
+}
 function soDetail(o){
   const L = o.lines;
   const rowsH = Array.isArray(L) ? L.map(l => l.sec ? `<tr><td colspan="5"><b>${esc(l.n)}</b></td></tr>` : `
@@ -881,7 +963,7 @@ function soDetail(o){
       <label class="row note" style="gap:6px;margin-top:8px"><input type="checkbox" id="go-place" ${F.place !== false ? "checked" : ""}> Mail the order to the vendor now</label>
       <div class="note" style="margin-top:4px">The pieces are read from the sheet within the hour. Untick to keep it as a draft for the glass team.</div>
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="go-send" type="button">${F.busy ? "Sending…" : "Place glass order"}</button><button class="btn ghost" id="go-cancel" type="button">Cancel</button></div>
-    </div>` : `<div class="row" style="margin:0 0 10px"><button class="btn" data-goopen="${esc(o.so)}" type="button">🧊 Place glass order</button></div>`;
+    </div>` : `<div class="row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap"><button class="btn" data-goopen="${esc(o.so)}" type="button">🧊 Place glass order</button><button class="btn" data-rfqso="${esc(o.so)}" type="button">📨 Request glass quote</button></div>`;
   const M = state.goMsg && state.goMsg.so === o.so ? state.goMsg : null;
   return `<div class="detail">
     ${M ? `<div class="banner ${M.err ? "err" : "ok"}" style="margin:0 0 10px"><b>${M.err ? "Not placed" : "Sent"}</b> — ${esc(M.text)}</div>` : ""}
@@ -896,7 +978,21 @@ function soDetail(o){
 }
 function goDetail(o){
   const P = o.pieces;
+  const canAct = o.id && !o.tostem && ["Ordered","Part received","On hold"].includes(o.state);
+  const GA = state.goAct && String(state.goAct.id) === String(o.id) ? state.goAct : null;
+  const actHtml = !canAct ? "" : GA && GA.kind === "revise" ? `<div style="margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
+      <b>Send revised order to the vendor</b>
+      <label class="f" style="margin-top:8px">Revised sheet (photo, PDF or Excel)<input id="ga-file" type="file" multiple accept="image/*,.pdf,.xls,.xlsx,.csv"></label>
+      <label class="f" style="margin-top:8px">What changed<textarea id="ga-note" rows="2" placeholder="e.g. W5 cancelled, W2 size changed">${esc(GA.note||"")}</textarea></label>
+      <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="ga-send" type="button">${GA.busy ? "Sending…" : "Send revision"}</button><button class="btn ghost" id="ga-x" type="button">Close</button></div></div>`
+    : `<div class="row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">
+      ${o.state !== "On hold" ? `<button class="btn" data-ga="hold" data-gid="${o.id}" type="button">⏸ Hold</button>` : `<button class="btn" data-ga="release" data-gid="${o.id}" type="button">▶ Release hold</button>`}
+      ${o.state !== "On hold" ? `<button class="btn" data-ga="revise" data-gid="${o.id}" type="button">✏️ Send revision</button>` : ""}
+      <button class="btn ghost danger" data-ga="cancel" data-gid="${o.id}" type="button">✖ Cancel order</button></div>`;
+  const GM = state.goActMsg && String(state.goActMsg.id) === String(o.id) ? state.goActMsg : null;
   return `<div class="detail">
+    ${GM ? `<div class="banner ok" style="margin:0 0 10px">${esc(GM.text)}</div>` : ""}
+    ${actHtml}
     <div class="note" style="margin:0 0 6px">${esc([o.vendor ? "Vendor: " + o.vendor : "", o.so ? "Order: " + o.so : "", o.lot ? "Lot: " + o.lot : "", o.pending ? o.pending + " pcs pending" : ""].filter(Boolean).join(" · "))}</div>
     ${o.note ? `<div class="note" style="white-space:pre-line;margin:0 0 6px">${esc(o.note)}</div>` : ""}
     ${Array.isArray(P) ? (P.length ? `<div style="overflow-x:auto"><table class="dt"><thead><tr><th>Window</th><th>Glass</th><th class="num">W × H (mm)</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Pending</th></tr></thead><tbody>${P.map(p => `
@@ -1184,6 +1280,66 @@ function viewFirm(){
 
 /* ---------- binding ---------- */
 function bind(){
+  { const rh = $("#rfqHome"); if(rh) rh.onclick = () => { state.rfqNew = {vendors:[]}; state.rfqMsg = null; needVendors(); if(!state.sales || !state.sales.rows) loadSales(false); setView("rfq"); }; }
+  if(state.view==="rfq"){
+    const R = state.rfq || {};
+    const rf = $("#rqRefresh"); if(rf) rf.onclick = () => { state.rfqMsg = null; loadRfq(true); render(); };
+    const rn = $("#rqNew"); if(rn) rn.onclick = () => { state.rfqNew = {vendors:[]}; state.rfqMsg = null; needVendors(); if(!state.sales || !state.sales.rows) loadSales(false); render(); };
+    const rx = $("#rq-x"); if(rx) rx.onclick = () => { state.rfqNew = null; render(); };
+    const rqs = $("#rqSearch"); if(rqs) rqs.oninput = e => { R.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#rqSearch"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
+    const N = state.rfqNew;
+    if(N){
+      const c = $("#rq-client"); if(c) c.oninput = e => { N.client = e.target.value; };
+      const so = $("#rq-so"); if(so) so.onchange = e => { N.so = e.target.value; const o = ((state.sales && state.sales.rows) || []).find(x => String(x.id) === e.target.value); if(o && !N.client){ N.client = o.client || ""; const ci = $("#rq-client"); if(ci) ci.value = N.client; } };
+      document.querySelectorAll(".rq-v").forEach(cb => cb.onchange = () => { N.vendors = [...document.querySelectorAll(".rq-v:checked")].map(x => x.value); });
+      const nt = $("#rq-note"); if(nt) nt.oninput = e => { N.note = e.target.value; };
+      const sd = $("#rq-send"); if(sd) sd.onclick = async () => {
+        if(N.busy) return;
+        N.client = (($("#rq-client")||{}).value || "").trim(); N.vendors = [...document.querySelectorAll(".rq-v:checked")].map(x => x.value);
+        const fl = $("#rq-files") ? [...$("#rq-files").files] : [];
+        if(!N.client){ toast("Enter the client name"); return; }
+        if(!N.vendors.length){ toast("Pick at least one vendor"); return; }
+        if(!fl.length){ toast("Attach the glass drawings sheet"); return; }
+        N.busy = true; render();
+        try{
+          const files = await filesToData(fl);
+          await glassOp("rfq_create", {client:N.client, so:N.so || "", vendors:N.vendors.join(","), note:N.note || ""}, files);
+          state.rfqNew = null; state.rfqMsg = {text:"Quote request saved. Odoo mails it to the vendors within 1-2 minutes (it gets a GQ number then). Their quotes appear here; you also get a To-Do in Odoo."};
+          loadRfq(true);
+        }catch(e){ N.busy = false; toast(String(e.message||e)); }
+        render();
+      };
+    }
+    document.querySelectorAll("[data-rqfile]").forEach(b => b.onclick = async () => {
+      const t = b.textContent; b.disabled = true; b.textContent = "Opening…";
+      try{ const r = await glassOp("rfq_file", {att:b.getAttribute("data-rqfile")});
+        const bin = atob(r.data || ""), arr = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([arr], {type:r.mime || "application/octet-stream"}));
+        const w = window.open(url, "_blank"); if(!w){ const a = document.createElement("a"); a.href = url; a.download = r.name || "quote"; document.body.appendChild(a); a.click(); a.remove(); }
+      }catch(e){ toast(String(e.message||e)); }
+      b.disabled = false; b.textContent = t;
+    });
+    document.querySelectorAll("[data-rqconf]").forEach(b => b.onclick = () => {
+      const rq = Number(b.getAttribute("data-rq")), r = (R.rows||[]).find(x => x.id === rq), l = r && (r.lines||[]).find(x => String(x.id) === b.getAttribute("data-rqconf"));
+      state.rfqConf = {rq, line:l.id, vendor:l.vendor, so:""}; if(!r.soId && (!state.sales || !state.sales.rows)) loadSales(false); render(); });
+    const cx = $("#rc-x"); if(cx) cx.onclick = () => { state.rfqConf = null; render(); };
+    const cso = $("#rc-so"); if(cso) cso.onchange = e => { state.rfqConf.so = e.target.value; };
+    const cok = $("#rc-ok"); if(cok) cok.onclick = async () => {
+      const C = state.rfqConf; if(C.busy) return;
+      const r = (R.rows||[]).find(x => x.id === C.rq);
+      if(!r.soId && !C.so){ toast("Pick the sales order"); return; }
+      C.busy = true; render();
+      try{ await glassOp("rfq_confirm", {line:C.line, so:C.so || ""}); state.rfqConf = null;
+        state.rfqMsg = {text:"Confirmed with " + C.vendor + ". Odoo places the glass order and mails it to the vendor within 1-2 minutes. If it cannot, you get a To-Do in Odoo with the reason."}; loadRfq(true);
+      }catch(e){ C.busy = false; toast(String(e.message||e)); }
+      render();
+    };
+    document.querySelectorAll("[data-rqcancel]").forEach(b => b.onclick = async () => {
+      if(!confirm("Cancel this quote request? The vendors are not informed.")) return;
+      b.disabled = true;
+      try{ await glassOp("rfq_cancel", {id:b.getAttribute("data-rqcancel")}); state.rfqMsg = {text:"Quote request cancelled."}; loadRfq(true); }catch(e){ toast(String(e.message||e)); b.disabled = false; }
+    });
+  }
   if(state.view==="glass"){
     const G = state.gl || {};
     const rf = $("#glRefresh"); if(rf) rf.onclick = () => loadGlass(true);
@@ -1191,6 +1347,28 @@ function bind(){
     const gf = $("#glF"); if(gf) gf.onchange = e => { G.f = e.target.value; render(); };
     const gd = $("#glDone"); if(gd) gd.onchange = e => { G.done = e.target.checked; G.rows = null; render(); loadGlass(true); };
     document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const id = b.getAttribute("data-go"); G.open = String(G.open)===id ? "" : id; render(); });
+    document.querySelectorAll("[data-ga]").forEach(b => b.onclick = async () => {
+      const act = b.getAttribute("data-ga"), id = b.getAttribute("data-gid");
+      if(act === "revise"){ state.goAct = {id, kind:"revise"}; render(); return; }
+      const q = act === "hold" ? "Put this glass order on hold? A hold mail goes to the vendor." : act === "release" ? "Release the hold? A go-ahead mail goes to the vendor." : "Cancel this glass order? A cancellation mail goes to the vendor.";
+      if(!confirm(q)) return;
+      b.disabled = true;
+      try{ await glassOp("go_action", {id, act}); state.goActMsg = {id, text:(act === "hold" ? "Hold" : act === "release" ? "Release" : "Cancellation") + " sent: Odoo updates the order and mails the vendor within 1-2 minutes. Tap Refresh to see it. If it cannot, you get a To-Do in Odoo."}; }
+      catch(e){ toast(String(e.message||e)); }
+      render();
+    });
+    const gx = $("#ga-x"); if(gx) gx.onclick = () => { state.goAct = null; render(); };
+    const gn2 = $("#ga-note"); if(gn2) gn2.oninput = e => { state.goAct.note = e.target.value; };
+    const gs2 = $("#ga-send"); if(gs2) gs2.onclick = async () => {
+      const A = state.goAct; if(A.busy) return;
+      const fl = $("#ga-file") ? [...$("#ga-file").files] : [], note = (($("#ga-note")||{}).value || "").trim();
+      if(!fl.length && !note){ toast("Attach the revised sheet or write what changed"); return; }
+      A.busy = true; render();
+      try{ const files = await filesToData(fl); await glassOp("go_action", {id:A.id, act:"revise", note}, files);
+        state.goAct = null; state.goActMsg = {id:A.id, text:"Revision sent: Odoo mails the revised order to the vendor within 1-2 minutes. If it cannot, you get a To-Do in Odoo."}; }
+      catch(e){ A.busy = false; toast(String(e.message||e)); }
+      render();
+    };
   }
   if(state.view==="sales"){
     const S = state.sales || {};
@@ -1199,6 +1377,9 @@ function bind(){
     const sb = $("#salesBy"); if(sb) sb.onchange = e => { S.sp = e.target.value; render(); };
     const sp = $("#salesSp"); if(sp) sp.onchange = e => { S.staffId = e.target.value; S.rows = null; render(); loadSales(true); };
     document.querySelectorAll("[data-so]").forEach(b => b.onclick = () => { const id = b.getAttribute("data-so"); S.open = S.open===id ? "" : id; render(); });
+    document.querySelectorAll("[data-rfqso]").forEach(b => b.onclick = () => {
+      const o = (S.rows || []).find(x => x.so === b.getAttribute("data-rfqso"));
+      state.rfqNew = {vendors:[], so:o ? String(o.id) : "", client:o ? (o.client || "") : ""}; state.rfqMsg = null; needVendors(); setView("rfq"); });
     document.querySelectorAll("[data-goopen]").forEach(b => b.onclick = () => {
       state.goForm = {so:b.getAttribute("data-goopen"), place:true}; render();
       if(!state.goVendors || !state.goVendors.length) api("glassVendors", {}).then(r => { state.goVendors = r.vendors || []; if(r.error) toast(r.error); render(); }).catch(e => toast(String(e.message||e)));

@@ -220,6 +220,7 @@ function handle_(req) {
     case 'mySales': return mySales_(req, a);
     case 'glassOrders': return glassOrders_(req, a);
     case 'glassVendors': return glassVendors_(req, a);
+    case 'glassOp': { var l5 = LockService.getScriptLock(); l5.waitLock(30000); try { return glassOp_(req, a); } finally { l5.releaseLock(); } }
     case 'placeGlass': { var l4 = LockService.getScriptLock(); l4.waitLock(30000); try { return placeGlass_(req, a); } finally { l4.releaseLock(); } }
     case 'toOdoo': { var l2 = LockService.getScriptLock(); l2.waitLock(20000); try { return toOdoo_(req, a); } finally { l2.releaseLock(); } }
     default: return { error: 'Unknown action' };
@@ -375,6 +376,27 @@ function placeGlass_(req, a) {
   var res = odooGet_({ op: 'go_place', token: up.token, n: up.n, so: so, vendor: v, fname: String(req.fname || '').slice(0, 120),
     mime: String(req.mime || '').slice(0, 100), note: String(req.note || '').slice(0, 500), place: req.place ? '1' : '', phone: a.staff.phone || '' });
   return { ok: true, id: res.id, no: res.no, placed: !!res.placed, placeError: res.placeError || '' };
+}
+
+/* Pavas 5 Dec 2026 17:02 / 17:38: glass quote requests and glass order hold / release / cancel / revised sheet. One pass-through to
+ * Odoo for the allowed ops; files (data URLs) are uploaded in pieces first. Odoo checks who may do what (by the mobile number). */
+var GLASS_OPS = ['rfq_list', 'rfq_create', 'rfq_file', 'rfq_confirm', 'rfq_cancel', 'go_action'];
+function glassOp_(req, a) {
+  var op = String(req.op || '');
+  if (GLASS_OPS.indexOf(op) < 0) throw new Error('Not allowed.');
+  var p = { op: op, phone: a.staff.phone || '' }, src = req.p || {};
+  Object.keys(src).forEach(function (k) { if (/^[a-z]{1,12}$/.test(k) && k !== 'op' && k !== 'phone' && k !== 'key') p[k] = String(src[k] == null ? '' : src[k]).slice(0, 400); });
+  var files = (req.files || []).slice(0, 8), meta = [], total = 0;
+  files.forEach(function (f) {
+    var data = String(f.data || '').replace(/^data:[^,]*,/, '');
+    total += data.length;
+    if (data.length < 100) throw new Error('A file is empty.');
+    if (total > 9000000) throw new Error('The files are too large together (max about 6 MB).');
+    var up = odooUpload_(data);
+    meta.push({ token: up.token, n: up.n, fname: String(f.fname || 'file').slice(0, 120), mime: String(f.mime || '').slice(0, 100) });
+  });
+  if (meta.length) p.files = JSON.stringify(meta);
+  return odooGet_(p);
 }
 
 /* Pavas 5 Dec 2026: one glass orders list for everyone (TOSTEM + other orders + replacements). done = include received / cancelled. */
