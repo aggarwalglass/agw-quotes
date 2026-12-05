@@ -2173,8 +2173,8 @@ function startData(){
         var sc = 1, ox = 0, oy = 0, W = 0, H = 0, r = null;
         function lay(){
           var iw = rot % 2 ? im.height : im.width, ih = rot % 2 ? im.width : im.height;
-          var sw = stage.clientWidth, sh = stage.clientHeight; sc = Math.min(sw / iw, sh / ih); W = Math.round(iw * sc); H = Math.round(ih * sc);
-          ox = Math.round((sw - W) / 2); oy = Math.round((sh - H) / 2);
+          var sw = stage.clientWidth - 48, sh = stage.clientHeight - 48; sc = Math.min(sw / iw, sh / ih); W = Math.round(iw * sc); H = Math.round(ih * sc);
+          ox = 24 + Math.round((sw - W) / 2); oy = 24 + Math.round((sh - H) / 2);
           cv.width = W; cv.height = H; cv.style.left = ox + 'px'; cv.style.top = oy + 'px';
           var g = cv.getContext('2d'); g.save(); g.translate(W / 2, H / 2); g.rotate(rot * Math.PI / 2);
           var dw = rot % 2 ? H : W, dh = rot % 2 ? W : H; g.drawImage(im, -dw / 2, -dh / 2, dw, dh); g.restore();
