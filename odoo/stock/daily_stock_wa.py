@@ -80,21 +80,24 @@ for key, title0 in TITLES:
                 '.q{text-align:right;width:60px}.u{color:#1f4e79;width:70px}.t td{background:#dce6f1;font-weight:bold}</style></head><body>'
                 '<table><tr><td class="h" colspan="3">' + title + '</td></tr>' + body + foot + '</table></body></html>')
         img = env['ir.actions.report']._run_wkhtmltoimage([html], 642, 70 + 41 * (len(rows) + (1 if last else 0)))[0]
-        pics.append((title, len(allrows), gs, img))
+        pics.append((title, len(allrows), gs, img, key))
 pids = env.context.get('agw_partner_ids') or [int(x) for x in (ICP.get_param('agw.stock.wa_partner_ids') or '').split(',') if x.strip().isdigit()]
-tpl = SU['whatsapp.template'].search([('template_name', '=', 'agw_daily_stock_v2'), ('status', '=', 'approved')], limit=1)
+TPL = {'CLEAR': 'agw_stock_clear', 'BLACK': 'agw_stock_black', 'MIRROR': 'agw_stock_mirror'}
+tpls = {}
+for gk in TPL:
+    tpls[gk] = SU['whatsapp.template'].search([('template_name', '=', TPL[gk]), ('status', '=', 'approved')], limit=1)
+tpl = tpls['CLEAR'] and tpls['BLACK'] and tpls['MIRROR']
 sent = []
 if tpl and not env.context.get('agw_no_send'):
     for p in SU['res.partner'].browse(pids):
         phone = p.phone or ''
         if not phone:
             continue
-        for title, n, s, img in pics:
+        for title, n, s, img, gk in pics:
             att = SU['ir.attachment'].create({'name': 'AGW Stock ' + title.split(' ')[0].title() + ' ' + now.strftime('%d-%m-%Y') + '.jpg',
                                              'raw': img, 'mimetype': 'image/jpeg', 'res_model': 'res.partner', 'res_id': p.id})
             comp = SU['whatsapp.composer'].with_context(active_model='res.partner', active_ids=[p.id]).create({
-                'wa_template_id': tpl.id, 'res_model': 'res.partner', 'res_ids': str([p.id]), 'phone': phone, 'attachment_id': att.id,
-                'free_text_1': title.title(), 'free_text_2': '%d items, %d sheets' % (n, s)})
+                'wa_template_id': tpls[gk].id, 'res_model': 'res.partner', 'res_ids': str([p.id]), 'phone': phone, 'attachment_id': att.id})
             comp.action_send_whatsapp_template()
         sent.append(p.name)
-action = {'agw': {'sent': sent, 'template': bool(tpl), 'groups': [[t, n, s] for t, n, s, i in pics]}}
+action = {'agw': {'sent': sent, 'template': bool(tpl), 'groups': [[t, n, s] for t, n, s, i, k in pics]}}
