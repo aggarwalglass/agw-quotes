@@ -79,6 +79,9 @@ label.f > *{text-transform:none;letter-spacing:0;font-weight:400;font-size:15px}
 .pill.Sent{background:var(--accent-soft);color:var(--accent)}
 .pill.Won{background:var(--ok-soft);color:var(--ok)}
 .pill.Lost{background:var(--bad-soft);color:var(--bad)}
+.pill.gReceived{background:var(--ok-soft);color:var(--ok)}
+.pill.gNot{background:var(--bad-soft);color:var(--bad)}
+.pill.gPart,.pill.gOrdered,.pill.gDraft{background:var(--accent-soft);color:var(--accent)}
 .empty{padding:28px 16px;text-align:center;color:var(--muted)}
 .stats{display:flex;gap:22px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
 .stats b{display:block;font-size:18px;color:var(--fg);font-family:var(--f-display);font-weight:600}
@@ -118,6 +121,7 @@ label.f > *{text-transform:none;letter-spacing:0;font-weight:400;font-size:15px}
   <nav>
     <button id="nav-quotes" data-view="quotes">Quotes</button>
     <button id="nav-products" data-view="products">Products</button>
+    <button id="nav-sales" data-view="sales" hidden>Sales orders</button>
     <button id="nav-clients" data-view="clients">Clients</button>
     <button id="nav-options" data-view="options">Glass &amp; colours</button>
     <button id="nav-firm" data-view="firm">Firm details</button>
@@ -539,7 +543,7 @@ function deviceLabel(){ const u = navigator.userAgent;
 const gate = {state:"checking", isAdmin:false, me:null, msg:"", code:"", staff:[], devices:[], busy:false};
 const staffOf = id => gate.staff.find(x => x.id === id) || null;
 function spDefault(){ const m = gate.me; return m && (m.name || m.phone) ? {id:m.id, name:m.name || "", phone:m.phone || ""} : null; }
-function logout(msg){ sess.token = ""; lsSet("agwq.token", null); lsSet("agwq.me", null); clearTimeout(syncTimer);
+function logout(msg){ state.salesProbe = false; state.salesOk = false; state.sales = null; sess.token = ""; lsSet("agwq.token", null); lsSet("agwq.me", null); clearTimeout(syncTimer);
   Object.keys(store).forEach(k => delete store[k]); state.synced = false; syncSince = 0;
   gate.state = "login"; gate.msg = msg || ""; gate.me = null; gate.isAdmin = false; render(); }
 let pendingPoll = null;
@@ -618,11 +622,17 @@ function bindGate(){
 function render(){
   const nav = $("nav"); if(nav) nav.hidden = gate.state!=="ok";
   const tb = $("#nav-team"); if(tb) tb.hidden = !gate.isAdmin;
+  const sbn = $("#nav-sales"); if(sbn) sbn.hidden = !state.salesOk;
+  if(gate.state==="ok" && !state.salesProbe){ state.salesProbe = true;
+    /* the tab shows only once the server knows "mySales" (older server versions answer "Unknown action") */
+    api("mySales", {}).then(r => { state.salesOk = true; state.sales = {rows:r.orders || [], err:r.error || "", user:r.user || "", at:Date.now(), busy:false, staffId:"", q:""}; render(); })
+      .catch(e => { if(!/Unknown action/i.test(String(e.message || e))){ state.salesOk = true; render(); } }); }
   if(gate.state!=="ok"){ $("#app").innerHTML = viewLock(); bindGate(); return; }
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-current", String(b.dataset.view===state.view || (state.view==="edit" && b.dataset.view==="quotes"))));
   const app = $("#app");
   const top = (state.error ? `<div class="banner err">${esc(state.error)}</div>` : "") + (!state.loaded && state.slow ? `<div class="banner">Can't reach the saved quotes yet. Check your connection; the list fills in when it connects.</div>` : "");
   if(state.view==="quotes") app.innerHTML = top + viewQuotes();
+  else if(state.view==="sales") app.innerHTML = top + viewSales();
   else if(state.view==="clients") app.innerHTML = top + viewClients();
   else if(state.view==="products") app.innerHTML = top + viewProducts();
   else if(state.view==="firm") app.innerHTML = top + viewFirm();
@@ -671,6 +681,52 @@ function viewQuotes(){
       </button>`;}).join("") :
     state.quotes.length ? `<div class="empty">No quote matches${s ? ` "${esc(state.search)}"` : ""}${f.sp ? " for this salesperson" : ""}.</div>` :
     `<div class="empty">No quotes yet. Tap <b>New quote</b> to make the first one. Saved quotes appear here for everyone in the office.</div>`
+  }</div>`;
+}
+
+/* ---------- sales orders (from Odoo, not yet invoiced) ---------- */
+function loadSales(force){
+  const S = state.sales || (state.sales = {rows:null, err:"", busy:false, staffId:"", q:"", at:0});
+  if(S.busy || (!force && S.rows && Date.now() - S.at < 120000)) return;
+  S.busy = true; S.err = "";
+  api("mySales", gate.isAdmin && S.staffId ? {staffId:S.staffId} : {}).then(r => { S.rows = r.orders || []; S.err = r.error || ""; S.user = r.user || ""; S.at = Date.now(); })
+    .catch(e => { S.err = String(e.message || e); S.rows = S.rows || []; })
+    .finally(() => { S.busy = false; if(state.view==="sales") render(); });
+}
+function glassPill(o){
+  const g = o.glassStatus || "";
+  if(!g) return "";
+  const cls = g==="Received" ? "gReceived" : g==="Not placed" ? "gNot" : g==="Part received" ? "gPart" : g==="Ordered" ? "gOrdered" : "gDraft";
+  return `<span class="pill ${cls}">Glass: ${esc(g==="Not placed" ? "order pending" : g.toLowerCase())}</span>`;
+}
+function viewSales(){
+  const S = state.sales || (state.sales = {rows:null, err:"", busy:false, staffId:"", q:"", at:0});
+  if(!S.rows && !S.busy) setTimeout(() => loadSales(false), 0);
+  const s = (S.q || "").toLowerCase();
+  const rows = (S.rows || []).filter(o => !s || [o.so, o.ref, o.client].join(" ").toLowerCase().includes(s));
+  const amt = rows.reduce((a,o) => a + (o.amount||0), 0);
+  const pend = rows.filter(o => o.glassPending).length;
+  const sps = (gate.staff || []).filter(x => x.active !== false);
+  return `
+  <div class="row"><h1>Sales orders</h1><span class="spacer"></span>
+    <button class="btn" id="salesRefresh" ${S.busy ? "disabled" : ""}>${S.busy ? "Loading…" : "Refresh"}</button></div>
+  <p class="note" style="margin-top:0">Your sales orders in Odoo that are not invoiced yet, newest first.${S.user ? " Odoo user: " + esc(S.user) + "." : ""}</p>
+  <div class="stats"><div><b>${rows.length}</b>orders</div><div><b>Rs. ${inr(amt,0)}</b>order value</div><div><b>${pend}</b>glass order pending</div></div>
+  <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
+    <input class="search" id="salesSearch" type="search" placeholder="Search by order no., client or reference" value="${esc(S.q||"")}" style="flex:1 1 220px;margin:0">
+    ${gate.isAdmin ? `<label class="row note" for="salesSp" style="gap:6px">Salesperson<select id="salesSp" style="width:auto"><option value="">Me</option>${sps.map(x => `<option value="${esc(x.id)}" ${S.staffId===x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : ""}
+  </div>
+  ${S.err ? `<div class="banner err">${esc(S.err)}</div>` : ""}
+  <div class="list">${
+    S.rows == null ? `<div class="empty">Loading sales orders from Odoo…</div>` :
+    rows.length ? rows.map(o => `
+      <div class="qrow" style="cursor:default">
+        <div><div class="qno">${esc(o.so)}</div><div class="qmeta">${fmtDate(o.date)}</div></div>
+        <div class="qname"><b>${esc(o.client || "")}</b><span class="qmeta">${esc([o.state, o.ref ? "Ref: " + o.ref : "", o.invoiced ? "Invoiced Rs. " + inr(o.invoiced,0) : ""].filter(Boolean).join(" · "))}</span></div>
+        ${glassPill(o) || `<span></span>`}
+        <div class="amt">Rs. ${inr(o.amount||0,0)}</div>
+      </div>`).join("") :
+    `<div class="empty">${s ? `No order matches "${esc(S.q)}".` : "No sales orders waiting to be invoiced."}</div>`
   }</div>`;
 }
 
@@ -876,6 +932,12 @@ function viewFirm(){
 
 /* ---------- binding ---------- */
 function bind(){
+  if(state.view==="sales"){
+    const S = state.sales || {};
+    const rf = $("#salesRefresh"); if(rf) rf.onclick = () => loadSales(true);
+    const sq = $("#salesSearch"); if(sq) sq.oninput = e => { S.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#salesSearch"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
+    const sp = $("#salesSp"); if(sp) sp.onchange = e => { S.staffId = e.target.value; S.rows = null; render(); loadSales(true); };
+  }
   const on = (id, ev, fn) => { const el = document.getElementById(id); if(el) el.addEventListener(ev, fn); };
   on("qf-sp","change", e => { state.qf.sp = e.target.value; rerenderKeep("qf-sp"); });
   on("qf-sort","change", e => { state.qf.sort = e.target.value; rerenderKeep("qf-sort"); });

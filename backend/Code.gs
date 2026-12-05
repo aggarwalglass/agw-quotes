@@ -217,6 +217,7 @@ function handle_(req) {
     case 'removeDevice': return setDevice_(req, a, 'remove');
     case 'sheetValues': return sheetValues_(req, a);
     case 'advance': { var l3 = LockService.getScriptLock(); l3.waitLock(30000); try { return advance_(req, a); } finally { l3.releaseLock(); } }
+    case 'mySales': return mySales_(req, a);
     case 'toOdoo': { var l2 = LockService.getScriptLock(); l2.waitLock(20000); try { return toOdoo_(req, a); } finally { l2.releaseLock(); } }
     default: return { error: 'Unknown action' };
   }
@@ -335,4 +336,21 @@ function advance_(req, a) {
   q.advances.push({ amount: amt, date: String(req.date || '').slice(0, 10), ref: String(req.ref || ''), by: a.staff.name, at: stamp_(), odoo: res.payment, status: 'Waiting for accounts' });
   put_('quotes', id, q, false, a);
   return { ok: true, payment: res.payment, advances: q.advances };
+}
+
+/* Pavas 5 Dec 2026: "Sales orders" tab — the salesperson's own Odoo sales orders that are not yet invoiced
+ * (found by the mobile number of their Odoo user). The owner can pick any salesperson. */
+function mySales_(req, a) {
+  var phone = a.staff.phone;
+  if (a.isAdmin && req.staffId) {
+    var sx = staffList_().filter(function (s) { return s.id === String(req.staffId); })[0];
+    if (sx) phone = sx.phone;
+  }
+  if (!phone) return { orders: [], error: 'No mobile number saved for this person.' };
+  try {
+    var res = odooGet_({ op: 'mysales', phone: phone, limit: 500 });
+    return { orders: res.orders || [], user: res.user || '' };
+  } catch (e) {
+    return { orders: [], error: String(e.message || e) };
+  }
 }
