@@ -6,6 +6,8 @@ on:
   workflow_dispatch:
   push:
     tags: ['receipts-v*']
+    branches: [main]
+    paths: ['web/receipts/apk-build.txt']   # edit this file to build a new APK (tag pushes are not possible from every tool)
 permissions: { contents: write }
 jobs:
   apk:
