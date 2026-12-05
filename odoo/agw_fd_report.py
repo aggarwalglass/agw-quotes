@@ -40,6 +40,7 @@ else:
         day = (datetime.datetime.now() + IST).date()
     uids = [int(x) for x in (ICP.get_param('agw.fd.user_ids') or '31,32').split(',') if x.strip().isdigit()]
     cards = []
+    maps = []
     for u in SU['res.users'].with_context(active_test=False).browse(uids).exists():
         who = (u.name or '').split(' ')[0].title()
         d = SU['x_agw_fd_day'].search([('x_user_id', '=', u.id), ('x_date', '=', day)], order='id desc', limit=1)
@@ -83,14 +84,25 @@ else:
         summ = ('<table class="kv"><tr><td>Beat</td><td>%s</td></tr><tr><td>Vehicle</td><td>%s</td></tr><tr><td>Meter</td><td>%s → %s = <b>%s km</b></td></tr>'
                 '<tr><td>Visits</td><td>%s</td></tr><tr><td>Collected (as noted)</td><td>%s</td></tr><tr><td>Promised</td><td>%s</td></tr>'
                 '<tr><td>Expenses</td><td>km %s · food %s · bus %s · auto %s · hotel %s · other %s</td></tr><tr><td><b>Total to pay</b></td><td><b>%s</b></td></tr>'
-                '<tr><td>Diesel filled</td><td>%s</td></tr><tr><td>Status</td><td><a href="/odoo/action-%s/%s">%s</a></td></tr></table>') % (
+                '<tr><td>Km by GPS</td><td>%s</td></tr><tr><td>Diesel filled</td><td>%s</td></tr><tr><td>Status</td><td><a href="/odoo/action-%s/%s">%s</a></td></tr></table>') % (
             esc(d.x_beat_txt), esc(dict([('bike', 'Bike'), ('car', 'Company car'), ('bus', 'Bus'), ('other', 'Other')]).get(d.x_vehicle, '')),
             d.x_start_reading or '-', d.x_end_reading or '-', d.x_km or 0, len(vs), money(paid), money(prom),
             money(d.x_km_amount), money(d.x_food), money(d.x_bus), money(d.x_auto), money(d.x_hotel), money(d.x_other), money(d.x_total),
-            money(sum(d.x_fuel_ids.mapped('x_amount'))), ICP.get_param('agw.fd.day_action_id') or '', d.id, st)
+            ('%s km' % (d.x_gps_km or 0)) if d.x_gps_n else '-', money(sum(d.x_fuel_ids.mapped('x_amount'))), ICP.get_param('agw.fd.day_action_id') or '', d.id, st)
+        pts = SU['x_agw_fd_point'].search([('x_day_id', '=', d.id), ('x_acc', '<=', 100)], order='x_at asc, id asc')
+        step = max(1, len(pts) // 600)
+        line = [[round(p.x_lat, 5), round(p.x_lng, 5)] for p in pts[::step]]
+        marks = [[round(v.x_in_lat, 5), round(v.x_in_lng, 5), v.x_partner_id.name or ''] for v in vs if v.x_in_lat]
+        if d.x_start_lat:
+            marks.insert(0, [round(d.x_start_lat, 5), round(d.x_start_lng, 5), 'Start ' + t(d.x_start_at)])
+        if d.x_end_lat:
+            marks.append([round(d.x_end_lat, 5), round(d.x_end_lng, 5), 'End ' + t(d.x_end_at)])
+        maps.append([d.id, line, marks])
+        mapdiv = ('<div id="map%s" class="map"></div><p class="note">GPS: %s km from %s points%s</p>' % (
+            d.id, d.x_gps_km or 0, d.x_gps_n or 0, (', last point ' + t(d.x_gps_last)) if d.x_gps_last else '')) if (line or marks) else '<p class="note">No GPS route for this day.</p>'
         flags = ('<div class="bad">%s</div>' % '<br>'.join([esc(f) for f in (d.x_flags or '').split('\n') if f.strip()])) if d.x_flags else ''
-        cards.append('<div class="card"><h2>%s - %s</h2>%s<table class="t"><tr><th>Sr</th><th>Location</th><th>Timing</th><th>Remarks</th></tr>%s</table>%s<p class="note">Photos: %s</p></div>' % (
-            esc(who), day.strftime('%d/%m/%Y'), flags, ''.join(rows), summ, photos or '-'))
+        cards.append('<div class="card"><h2>%s - %s</h2>%s<table class="t"><tr><th>Sr</th><th>Location</th><th>Timing</th><th>Remarks</th></tr>%s</table>%s%s<p class="note">Photos: %s</p></div>' % (
+            esc(who), day.strftime('%d/%m/%Y'), flags, ''.join(rows), mapdiv, summ, photos or '-'))
     prev = (day - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
     nxt = (day + datetime.timedelta(days=1)).strftime('%Y-%m-%d')
     html = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Field report</title>'
@@ -98,7 +110,13 @@ else:
             'header a{color:#d9c39a;text-decoration:none;margin-left:12px}main{max-width:820px;margin:0 auto;padding:12px}.card{background:#fff;border:1px solid #e4e0d8;border-radius:12px;padding:14px;margin-bottom:12px}h2{margin:0 0 8px;font-size:17px}'
             '.bad{background:#fdecea;color:#b3261e;padding:8px 10px;border-radius:8px;margin-bottom:8px}table{width:100%%;border-collapse:collapse;margin-top:8px}'
             '.t td,.t th{border:1px solid #d8d2c6;padding:5px 6px;vertical-align:top}.t th{background:#efe9dc;font-size:12px;text-align:left}.t td:first-child{text-align:center;width:28px}'
-            '.kv td{padding:4px;border-bottom:1px solid #f0ece4}.kv td:first-child{color:#6b6b6b;width:38%%}.r{color:#b3261e}.note{color:#6b6b6b;font-size:13px}a{color:#8a5d12}</style></head>'
-            '<body><header><span>Field report · %s</span><span><a href="?date=%s">&larr; Prev</a><a href="?date=%s">Next &rarr;</a></span></header><main>%s</main></body></html>') % (
-        day.strftime('%d %b %Y'), prev, nxt, ''.join(cards))
+            '.kv td{padding:4px;border-bottom:1px solid #f0ece4}.kv td:first-child{color:#6b6b6b;width:38%%}.r{color:#b3261e}.note{color:#6b6b6b;font-size:13px}a{color:#8a5d12}.map{height:300px;border-radius:10px;margin-top:10px;border:1px solid #e4e0d8}</style>'
+            '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script></head>'
+            '<body><header><span>Field report · %s</span><span><a href="?date=%s">&larr; Prev</a><a href="?date=%s">Next &rarr;</a></span></header><main>%s</main>'
+            '<script>var M=%s;M.forEach(function(m){var el=document.getElementById("map"+m[0]);if(!el||!window.L)return;var map=L.map(el);'
+            'L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:"OpenStreetMap"}).addTo(map);var b=[];'
+            'if(m[1].length){var pl=L.polyline(m[1],{color:"#b8862f",weight:4}).addTo(map);b=b.concat(m[1]);}'
+            'm[2].forEach(function(k,i){L.circleMarker([k[0],k[1]],{radius:7,color:"#111",fillColor:i==0?"#1d7a3a":(i==m[2].length-1&&k[2].indexOf("End")==0?"#b3261e":"#fff"),fillOpacity:1}).addTo(map).bindTooltip(k[2]);b.push([k[0],k[1]]);});'
+            'if(b.length)map.fitBounds(b,{padding:[20,20]});});</script></body></html>') % (
+        day.strftime('%d %b %Y'), prev, nxt, ''.join(cards), json.dumps(maps).replace('</', '<\\/'))
     response = request.make_response(html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])

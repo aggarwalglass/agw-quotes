@@ -1,6 +1,7 @@
 name: Build Receipts APK
 # AGW Receipts (field collection receipts for Sunil / Sandeep). Screens live in web/receipts (GitHub Pages),
-# so screen changes reach the phones without reinstalling; the APK only wraps them with camera + location access.
+# so screen changes reach the phones without reinstalling; the APK only wraps them with camera + location access
+# and (from receipts-v2, 5 Dec 2026) the BackgroundGeolocation plugin for GPS tracking during the working day.
 on:
   workflow_dispatch:
   push:
@@ -20,7 +21,7 @@ jobs:
           mkdir rc && cd rc
           cat > package.json <<'JSON'
           {"name":"agw-receipts","private":true,"version":"1.0.0",
-           "dependencies":{"@capacitor/android":"6.1.2","@capacitor/cli":"6.1.2","@capacitor/core":"6.1.2"}}
+           "dependencies":{"@capacitor/android":"6.1.2","@capacitor/cli":"6.1.2","@capacitor/core":"6.1.2","@capacitor-community/background-geolocation":"1.2.26"}}
           JSON
           npm install
           mkdir www && cp ../web/receipts/* www/
@@ -58,6 +59,10 @@ jobs:
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
           if [ -n "${{ secrets.KEYSTORE_B64 }}" ]; then echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > android/app/agw.keystore;
           else keytool -genkeypair -keystore android/app/agw.keystore -alias agw -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Aggarwal Glass Works, O=AGW, L=Bathinda, C=IN"; fi
+          # version number grows with every build so a new APK installs as an update (GPS tracking from receipts-v2)
+          cat >> android/app/build.gradle <<GRADLE
+          android { defaultConfig { versionCode ${{ github.run_number }} + 1; versionName "2.${{ github.run_number }}" } }
+          GRADLE
           cat >> android/app/build.gradle <<'GRADLE'
           android {
             signingConfigs { agw { storeFile file('agw.keystore'); storePassword System.getenv('KS_PASS'); keyAlias 'agw'; keyPassword System.getenv('KS_PASS') } }

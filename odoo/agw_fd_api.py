@@ -19,6 +19,7 @@ DAY = SU['x_agw_fd_day']
 VIS = SU['x_agw_fd_visit']
 FUEL = SU['x_agw_fd_fuel']
 BEAT = SU['x_agw_fd_beat']
+PT = SU['x_agw_fd_point']
 ATT = SU['ir.attachment']
 now = datetime.datetime.now()
 IST = datetime.timedelta(hours=5, minutes=30)
@@ -202,6 +203,26 @@ def recount(d):
     d.write({'x_visits_n': len(vs), 'x_collected': sum(vs.filtered(lambda v: v.x_outcome == 'paid').mapped('x_amount'))})
 
 
+def gps_stats(d):
+    """GPS km for the day from the tracked points (bad fixes and impossible jumps skipped), mock count, tracking gaps while moving."""
+    pts = PT.search([('x_day_id', '=', d.id)], order='x_at asc, id asc')
+    km, mock, gaps, prev = 0.0, 0, [], None
+    for p in pts:
+        if p.x_mock:
+            mock += 1
+        if p.x_acc and p.x_acc > 100:
+            continue
+        if prev:
+            dist = km_between(prev.x_lat, prev.x_lng, p.x_lat, p.x_lng)
+            hrs = max((p.x_at - prev.x_at).total_seconds() / 3600.0, 1 / 3600.0)
+            if dist / hrs <= 150:
+                km += dist
+            if hrs >= 0.33 and dist >= 3:
+                gaps.append('%s-%s (%s km)' % (ist(prev.x_at, '%I:%M %p'), ist(p.x_at, '%I:%M %p'), int(round(dist))))
+        prev = p
+    return round(km, 1), len(pts), mock, gaps, (pts[-1].x_at if pts else False)
+
+
 try:
     if op == 'hello':
         out = {'ok': True, 'app': 'AGW Field Day'}
@@ -219,7 +240,8 @@ try:
         veh = default_vehicle(u)
         zones = jparam('agw.fd.zones', '{}').get(str(u.id)) or []
         hist = DAY.search([('x_user_id', '=', u.id), ('x_state', '!=', 'open')], order='x_date desc, id desc', limit=10)
-        out = {'ok': True, 'me': u.name, 'day': ser_day(d), 'beats': [ser_beat(b) for b in beats], 'vehicle': veh,
+        out = {'ok': True, 'me': u.name, 'day': ser_day(d), 'gps_n': d.x_gps_n if d else 0,
+               'gps_last': ist(d.x_gps_last, '%I:%M %p') if d and d.x_gps_last else '', 'beats': [ser_beat(b) for b in beats], 'vehicle': veh,
                'last_close': {k: last_close(u, k) for k in VEH}, 'start_places': [z['name'] for z in zones],
                'rate': num(ICP.get_param('agw.fd.bike_rate') or 3),
                'history': [{'date': h.x_date.strftime('%d-%m-%Y') if h.x_date else '', 'beat': h.x_beat_txt or '', 'km': h.x_km or 0,
@@ -415,6 +437,40 @@ try:
                 kmpl = round((rd - prev.x_reading) / lit, 1)
             out = {'ok': True, 'kmpl': kmpl}
 
+    elif op == 'track':
+        # GPS points from the phone (background tracking in the APK). pts = "epochSec,lat,lng,acc,kmh,mock;..."
+        dv = need_device()
+        u = dv.x_user_id
+        d = open_day(u) or DAY.search([('x_user_id', '=', u.id), ('x_date', '=', today)], order='id desc', limit=1)
+        if not d:
+            out = {'ok': True, 'saved': 0, 'noday': True}
+        else:
+            last = PT.search([('x_day_id', '=', d.id)], order='x_at desc, id desc', limit=1)
+            lastt = last.x_at if last else (d.x_start_at - datetime.timedelta(minutes=10) if d.x_start_at else False)
+            rows = []
+            for chunk in (P.get('pts') or '').split(';')[:200]:
+                f = chunk.split(',')
+                if len(f) < 4:
+                    continue
+                try:
+                    at = datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=int(float(f[0])))
+                    lat, lng = float(f[1]), float(f[2])
+                except Exception:
+                    continue
+                if not (5 < lat < 40 and 65 < lng < 100):
+                    continue
+                if lastt and at <= lastt:
+                    continue
+                if at > now + datetime.timedelta(minutes=10):
+                    continue
+                rows.append({'x_day_id': d.id, 'x_user_id': u.id, 'x_at': at, 'x_lat': lat, 'x_lng': lng, 'x_acc': int(num(f[3])),
+                             'x_speed': round(num(f[4]) if len(f) > 4 else 0, 1), 'x_mock': (len(f) > 5 and f[5] == '1')})
+                lastt = at
+            if rows:
+                PT.create(rows)
+                d.write({'x_gps_n': (d.x_gps_n or 0) + len(rows), 'x_gps_last': rows[-1]['x_at']})
+            out = {'ok': True, 'saved': len(rows)}
+
     elif op == 'end':
         dv = need_device()
         u = dv.x_user_id
@@ -454,6 +510,16 @@ try:
                 flags.append('Km %s is more than usual for this beat (up to about %s).' % (km, hi))
             if lo and km < lo * 0.6:
                 flags.append('Km %s is much less than usual for this beat (from about %s).' % (km, lo))
+        gkm, gn, gmock, ggaps, glast = gps_stats(d)
+        if gn < 5:
+            flags.append('GPS tracking was off for most of the day (%s points).' % gn)
+        else:
+            if need_meter and km > gkm * 1.25 + 10:
+                flags.append('Meter km %s but GPS shows about %s km.' % (km, int(round(gkm))))
+            if ggaps:
+                flags.append('GPS off while moving: %s.' % ', '.join(ggaps[:5]))
+        if gmock:
+            flags.append('FAKE GPS app detected (%s points).' % gmock)
         if hotel and not P.get('hb_t'):
             flags.append('Hotel amount without a bill photo.')
         if bus and not P.get('tk_t'):
@@ -462,7 +528,7 @@ try:
                 'x_end_lat': lat, 'x_end_lng': lng, 'x_end_acc': acc, 'x_end_map': mapurl(lat, lng),
                 'x_km': km, 'x_rate': rate, 'x_km_amount': kma, 'x_food': food, 'x_bus': bus, 'x_auto': auto, 'x_hotel': hotel,
                 'x_other': other, 'x_other_note': (P.get('other_note') or '').strip()[:120], 'x_diesel': diesel, 'x_total': total,
-                'x_flags': '\n'.join(flags) or False}
+                'x_flags': '\n'.join(flags) or False, 'x_gps_km': gkm}
         d.write(vals)
         recount(d)
         miss = VIS.search([('x_day_id', '=', d.id), ('x_outcome', '=', 'paid'), ('x_receipt_id', '=', False)])

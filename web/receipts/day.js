@@ -51,6 +51,60 @@ function fdCamWire(id, store) {
   return show;
 }
 
+
+/* ---------- background GPS: needs the APK with the BackgroundGeolocation plugin (receipts-v2 and later) ----------
+   Runs as an Android foreground service (notification "your working day is on") from Start day to End day.
+   Points are kept on the phone (localStorage) and sent in batches, so no network for a while loses nothing. */
+const GPS = { id: null, buf: [], lastSend: 0, sending: false, denied: false };
+const gpsCap = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() &&
+  window.Capacitor.isPluginAvailable && window.Capacitor.isPluginAvailable('BackgroundGeolocation'));
+try { GPS.buf = JSON.parse(localStorage.getItem('fd_pts') || '[]'); } catch (e) { GPS.buf = []; }
+const gpsSave = () => store.set('fd_pts', JSON.stringify(GPS.buf.slice(-4000)));
+async function gpsFlush(force) {
+  if (GPS.sending || !GPS.buf.length) return;
+  if (!force && GPS.buf.length < 15 && Date.now() - GPS.lastSend < 180000) return;
+  GPS.sending = true;
+  try {
+    while (GPS.buf.length) { const part = GPS.buf.slice(0, 40); await fdApi('track', { pts: part.join(';') }, 1); GPS.buf.splice(0, part.length); gpsSave(); }
+    GPS.lastSend = Date.now();
+  } catch (e) {}
+  GPS.sending = false;
+}
+function gpsStart() {
+  if (!gpsCap()) return false;
+  if (GPS.id) return true;
+  const old = store.get('fd_watch');
+  if (old) { try { window.Capacitor.nativePromise('BackgroundGeolocation', 'removeWatcher', { id: old }).catch(() => {}); } catch (e) {} }
+  GPS.id = window.Capacitor.nativeCallback('BackgroundGeolocation', 'addWatcher',
+    { backgroundTitle: 'AGW: your working day is on', backgroundMessage: 'Location is recorded until you end the day.', requestPermissions: true, stale: false, distanceFilter: 40 },
+    (loc, err) => {
+      if (err) { if (err.code === 'NOT_AUTHORIZED') GPS.denied = true; return; }
+      if (!loc || !loc.latitude) return;
+      GPS.denied = false;
+      GPS.buf.push([Math.round((loc.time || Date.now()) / 1000), (+loc.latitude).toFixed(5), (+loc.longitude).toFixed(5), Math.round(loc.accuracy || 0),
+        loc.speed ? Math.round(loc.speed * 3.6) : 0, loc.simulated ? 1 : 0].join(','));
+      gpsSave(); gpsFlush();
+    });
+  store.set('fd_watch', GPS.id);
+  return true;
+}
+function gpsStop() {
+  const id = GPS.id || store.get('fd_watch');
+  if (id && gpsCap()) { try { window.Capacitor.nativePromise('BackgroundGeolocation', 'removeWatcher', { id }).catch(() => {}); } catch (e) {} }
+  GPS.id = null; store.set('fd_watch', '');
+}
+function gpsBox() {
+  if (!gpsCap()) return '<div class="err" style="margin:8px 0 0">GPS tracking needs the new app. Ask the office for the latest AGW Receipts app and install it. · GPS के लिए नया ऐप इंस्टॉल करें।</div>';
+  if (GPS.denied) return '<div class="err" style="margin:8px 0 0">Location permission is off for this app. <button class="ghost" id="gpsset" style="margin-top:8px">Open settings – allow location</button></div>';
+  const st = FD.st || {};
+  return '<div class="muted" style="margin-top:6px">📍 GPS tracking on' + (st.gps_n ? ' · ' + st.gps_n + ' points' + (st.gps_last ? ', last ' + esc(st.gps_last) : '') : '') + (GPS.buf.length ? ' · ' + GPS.buf.length + ' waiting to send' : '') + '</div>' +
+    (store.get('fd_batt') ? '' : '<div style="margin-top:8px;background:#fff6e6;border:1px solid #eadfc8;border-radius:10px;padding:10px 12px;font-size:14px;color:#5c4210"><b>One-time setting so tracking is not stopped:</b> Phone Settings → Battery → App battery management → AGW Receipts → <b>Allow background activity</b> (no restrictions). Also allow notifications for this app.<div style="margin-top:4px">फ़ोन सेटिंग → बैटरी → AGW Receipts → बैकग्राउंड एक्टिविटी की अनुमति दें।</div><button class="ghost" id="battok" style="margin-top:8px">Done</button></div>');
+}
+function gpsWire() {
+  if ($('#gpsset')) $('#gpsset').onclick = () => { try { window.Capacitor.nativePromise('BackgroundGeolocation', 'openSettings', {}).catch(() => {}); } catch (e) {} };
+  if ($('#battok')) $('#battok').onclick = () => { store.set('fd_batt', '1'); dayHome(); };
+}
+
 /* ---------- Day home ---------- */
 async function dayHome() {
   showTab('day'); setBack(null);
@@ -58,8 +112,9 @@ async function dayHome() {
   try {
     const j = await fdApi('state'); FD.st = j; S.me = j.me; setWho();
     const d = j.day;
+    if (d && d.state === 'open') { gpsStart(); gpsFlush(true); return dayRunning(d); }
+    gpsStop(); gpsFlush(true);
     if (!d) return startDay();
-    if (d.state === 'open') return dayRunning(d);
     dayDone(d);
   } catch (e) { app.innerHTML = '<div class="card">' + errBox(e.message) + '<button class="pri" id="re">Try again</button></div>'; $('#re').onclick = dayHome; }
 }
@@ -120,6 +175,7 @@ function startDay(msg) {
       const pos = await fdPos();
       $('#go').innerHTML = '<span class="spin"></span>Saving…';
       const ph = meter ? await fdPhoto(FD.pic) : {};
+      gpsStart();
       await fdApi('start', Object.assign({ key: rnd(32), vehicle: FD.veh, beats: FD.beats.join(','), other: FD.other ? 1 : 0, other_txt: FD.otherTxt, reading: FD.reading || 0 }, pos, ph), 1);
       FD.pic = ''; FD.reading = ''; dayHome();
     } catch (e) { startDay(e.message); }
@@ -140,7 +196,7 @@ function dayRunning(d) {
   app.innerHTML = '<div class="card"><div class="top-sum"><div><div class="muted">Day running since ' + esc(d.start) + (d.start_place ? ' · ' + esc(d.start_place) : '') + '</div>' +
     '<div style="font-weight:700">' + esc(d.beat) + '</div><div class="muted">' + esc(d.vehicle_txt) + (d.start_reading ? ' · opening meter ' + d.start_reading : '') + '</div></div></div>' +
     '<div class="sum2" style="margin-top:8px"><div>Visits</div><div class="v">' + d.visits.length + '</div><div>Collected</div><div class="v">' + inr(d.collected) + '</div>' +
-    (d.diesel ? '<div>Diesel today</div><div class="v">' + inr(d.diesel) + '</div>' : '') + '</div></div>' +
+    (d.diesel ? '<div>Diesel today</div><div class="v">' + inr(d.diesel) + '</div>' : '') + '</div>' + gpsBox() + '</div>' +
     (open ? '<div class="card" style="border:2px solid var(--gold)"><div class="muted">At the shop since ' + esc(open.in) + '</div><div style="font-weight:700;font-size:18px">' + esc(open.client) + '</div>' +
       '<div style="height:10px"></div><button class="gold" id="out">Check out · what happened?</button><div style="height:8px"></div><button class="ghost" id="cx">Wrong shop – cancel this visit</button></div>'
       : '<div class="card"><button class="gold" id="vis">+ Check in at a shop · दुकान पर पहुँचे</button></div>') +
@@ -151,6 +207,7 @@ function dayRunning(d) {
     $('#cx').onclick = async () => { if (!confirm('Cancel the visit at ' + open.client + '?')) return; try { await fdApi('visit_cancel', { visit: open.id }); } catch (e) {} dayHome(); };
   } else $('#vis').onclick = () => pickShop(d);
   if ($('#fuel')) $('#fuel').onclick = () => fuelStep(d);
+  gpsWire();
   $('#end').onclick = () => endDay(d);
 }
 
@@ -322,8 +379,9 @@ function endDay(d, msg) {
       if (E.pic) Object.assign(p, await fdPhoto(E.pic));
       if (E.hb) { const u = await upload(E.hb); p.hb_t = u.t; p.hb_n = u.n; }
       if (E.tk) { const u = await upload(E.tk); p.tk_t = u.t; p.tk_n = u.n; }
+      await gpsFlush(true);
       await fdApi('end', p, 1);
-      FD.end = null; dayHome();
+      gpsStop(); FD.end = null; dayHome();
     } catch (e) { endDay(d, e.message); }
   };
 }
