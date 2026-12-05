@@ -1,6 +1,6 @@
 # compute of account.move.x_fs_status / x_fs_need (4 Dec 2026, Lakshay): on draft customer invoices of Sunil's or
 # Sandeep's clients, show whether the area's vehicle target is met (billing blocked from ICP agw.fs.block_from).
-ICP = env['ir.config_parameter'].sudo()
+ICP = self.env['ir.config_parameter'].sudo()
 def fmtr(x):
     v = int(round(x or 0))
     s = '%d' % abs(v)
@@ -16,7 +16,7 @@ def fmtr(x):
     return ('-' if v < 0 else '') + s
 aid = int(ICP.get_param('agw.fs.calc_action_id') or 0)
 uids = [int(x) for x in (ICP.get_param('agw.fr.user_ids') or '31,32').split(',') if x.strip().isdigit()]
-P = env['res.partner'].sudo().with_context(active_test=False)
+P = self.env['res.partner'].sudo().with_context(active_test=False)
 for rec in self:
     txt = False
     need = False
@@ -25,7 +25,7 @@ for rec in self:
         for u in uids:
             if not P.search_count([('id', '=', cp.id), ('agw_salesperson_ids', 'in', [u])]):
                 continue
-            res = env['ir.actions.server'].sudo().browse(aid).with_context(agw_uid=u, agw_part='check', agw_date=str(rec.invoice_date or datetime.date.today()), agw_exclude=[rec._origin.id or 0]).run()
+            res = self.env['ir.actions.server'].sudo().browse(aid).with_context(agw_uid=u, agw_part='check', agw_date=str(rec.invoice_date or datetime.date.today()), agw_exclude=[rec._origin.id or 0]).run()
             a = (res or {}).get('agw') or {}
             c = a.get('check') or {}
             who = (a.get('name') or '').split(' ')[0].title()
@@ -41,4 +41,3 @@ for rec in self:
                     'Blocked - the owner must approve.' if c.get('blocking') else 'From %s this bill will be blocked unless the owner approves.' % c.get('block_from'))
             break
     rec['x_fs_status'] = txt
-    rec['x_fs_need'] = need
