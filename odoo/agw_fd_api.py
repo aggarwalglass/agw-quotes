@@ -180,6 +180,7 @@ def ser_day(d):
     vs = VIS.search([('x_day_id', '=', d.id)], order='x_in_at asc, id asc')
     return {'id': d.id, 'date': d.x_date.strftime('%d-%m-%Y') if d.x_date else '', 'state': d.x_state, 'vehicle': d.x_vehicle or '',
             'vehicle_txt': VEH.get(d.x_vehicle or '', ''), 'beat': d.x_beat_txt or '', 'beat_ids': d.x_beat_ids.ids,
+            'home': ist(d.x_home_at, '%I:%M %p') if d.x_home_at else '',
             'start': ist(d.x_start_at, '%I:%M %p'), 'start_reading': d.x_start_reading or 0, 'start_place': d.x_start_place or '',
             'end': ist(d.x_end_at, '%I:%M %p') if d.x_end_at else '', 'end_reading': d.x_end_reading or 0, 'km': d.x_km or 0,
             'total': round(d.x_total or 0, 2), 'collected': round(d.x_collected or 0, 2), 'flags': d.x_flags or '',
@@ -314,12 +315,23 @@ try:
                     flags.append('Opening meter is %s km more than the last closing (%s) - driven outside duty?' % (reading - lc, lc))
             lat, lng, acc = gps()
             btxt = ' + '.join(beats.mapped('x_name')) or ('Other / local: %s' % (P.get('other_txt') or '').strip()[:80])
+            hlat, hlng = num(P.get('home_lat')), num(P.get('home_lng'))
+            hat = False
+            try:
+                hs = int(float(P.get('home_at') or 0))
+                if hs > 0:
+                    hat = datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=hs)
+            except Exception:
+                hat = False
             d = DAY.create({'x_name': '%s · %s' % (u.name, today.strftime('%d-%m-%Y')), 'x_user_id': u.id, 'x_date': today,
                             'x_state': 'open', 'x_vehicle': veh, 'x_beat_ids': [(6, 0, beats.ids)], 'x_beat_txt': btxt,
                             'x_start_at': now, 'x_start_reading': reading, 'x_start_place': place,
                             'x_start_lat': lat, 'x_start_lng': lng, 'x_start_acc': acc, 'x_start_map': mapurl(lat, lng),
+                            'x_home_at': hat, 'x_home_lat': hlat, 'x_home_lng': hlng, 'x_home_map': mapurl(hlat, hlng) if hat else False,
                             'x_device_id': dv.id, 'x_token': key, 'x_flags': '\n'.join(flags) or False})
             aid = attach('x_agw_fd_day', d, 'Opening meter %s %s.jpg' % (reading, today.strftime('%d-%m-%Y')), pic)
+            if hat:
+                d.message_post(body='Left home at %s %s' % (ist(hat, '%I:%M %p'), mapurl(hlat, hlng)), subtype_xmlid='mail.mt_note')
             d.message_post(body='Day started by %s at %s from %s. %s. Beat: %s. Opening meter: %s. Location: %s (about %s m)' % (
                 u.name, ist(now, '%I:%M %p'), place or '-', VEH[veh], btxt, reading or '-', mapurl(lat, lng) or 'no GPS', acc),
                 attachment_ids=[aid] if aid else [], subtype_xmlid='mail.mt_note')
@@ -446,7 +458,7 @@ try:
             out = {'ok': True, 'saved': 0, 'noday': True}
         else:
             last = PT.search([('x_day_id', '=', d.id)], order='x_at desc, id desc', limit=1)
-            lastt = last.x_at if last else (d.x_start_at - datetime.timedelta(minutes=10) if d.x_start_at else False)
+            lastt = last.x_at if last else (d.x_home_at or (d.x_start_at - datetime.timedelta(minutes=10) if d.x_start_at else False))
             rows = []
             for chunk in (P.get('pts') or '').split(';')[:200]:
                 f = chunk.split(',')

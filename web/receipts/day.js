@@ -59,13 +59,15 @@ const GPS = { id: null, buf: [], lastSend: 0, sending: false, denied: false };
 const gpsCap = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() &&
   window.Capacitor.isPluginAvailable && window.Capacitor.isPluginAvailable('BackgroundGeolocation'));
 try { GPS.buf = JSON.parse(localStorage.getItem('fd_pts') || '[]'); } catch (e) { GPS.buf = []; }
+const fdHomeAt = () => +(store.get('fd_home_at') || 0);
+const fdHomeClear = () => { store.set('fd_home_at', ''); store.set('fd_home_lat', ''); store.set('fd_home_lng', ''); };
 const gpsSave = () => store.set('fd_pts', JSON.stringify(GPS.buf.slice(-4000)));
 async function gpsFlush(force) {
   if (GPS.sending || !GPS.buf.length) return;
   if (!force && GPS.buf.length < 15 && Date.now() - GPS.lastSend < 180000) return;
   GPS.sending = true;
   try {
-    while (GPS.buf.length) { const part = GPS.buf.slice(0, 40); await fdApi('track', { pts: part.join(';') }, 1); GPS.buf.splice(0, part.length); gpsSave(); }
+    while (GPS.buf.length) { const part = GPS.buf.slice(0, 40); const j = await fdApi('track', { pts: part.join(';') }, 1); if (j && j.noday) break; GPS.buf.splice(0, part.length); gpsSave(); }
     GPS.lastSend = Date.now();
   } catch (e) {}
   GPS.sending = false;
@@ -113,8 +115,9 @@ async function dayHome() {
     const j = await fdApi('state'); FD.st = j; S.me = j.me; setWho();
     const d = j.day;
     if (d && d.state === 'open') { gpsStart(); gpsFlush(true); return dayRunning(d); }
+    if (!d && fdHomeAt()) { gpsStart(); gpsFlush(true); return startDay(); }
     gpsStop(); gpsFlush(true);
-    if (!d) return startDay();
+    if (!d) return morningPunch();
     dayDone(d);
   } catch (e) { app.innerHTML = '<div class="card">' + errBox(e.message) + '<button class="pri" id="re">Try again</button></div>'; $('#re').onclick = dayHome; }
 }
@@ -128,6 +131,7 @@ function histHtml() {
 }
 
 function dayDone(d) {
+  fdHomeClear();
   app.innerHTML = '<div class="card"><h2>Today is done ✓</h2><div class="sum2">' +
     '<div>Beat</div><div class="v">' + esc(d.beat) + '</div><div>Started</div><div class="v">' + esc(d.start) + '</div><div>Ended</div><div class="v">' + esc(d.end || '-') + '</div>' +
     '<div>Km</div><div class="v">' + d.km + '</div><div>Visits</div><div class="v">' + d.visits.length + '</div><div>Collected</div><div class="v">' + inr(d.collected) + '</div>' +
@@ -136,12 +140,31 @@ function dayDone(d) {
     '<p class="muted" style="margin:8px 0 0">The office checks and approves your expenses.</p></div>' + visitsHtml(d) + histHtml();
 }
 
+/* ---------- Morning punch-in from home ---------- */
+function morningPunch(msg) {
+  showTab('day'); setBack(null);
+  const first = (S.me || '').split(' ')[0];
+  app.innerHTML = '<div class="card"><h2>Good morning' + (first ? ', ' + esc(first) : '') + '</h2>' + errBox(msg) +
+    '<p class="muted">When you leave home for work, punch in here. Your location starts recording from now. · घर से निकलते ही पंच इन करें।</p>' +
+    '<button class="gold" id="punch">\uD83C\uDFCD\uFE0F Punch in \u2013 leaving for work</button>' +
+    '<div style="height:10px"></div><button class="ghost" id="skip">Start the day directly</button></div>' + histHtml();
+  $('#skip').onclick = () => startDay();
+  $('#punch').onclick = async () => {
+    fdBusy($('#punch'), 'Getting location\u2026');
+    let pos; try { pos = await fdPos(); } catch (e) { return morningPunch(e.message); }
+    store.set('fd_home_at', Math.round(Date.now() / 1000)); store.set('fd_home_lat', pos.lat); store.set('fd_home_lng', pos.lng);
+    gpsStart(); gpsFlush(true);
+    startDay();
+  };
+}
+
 /* ---------- Start day ---------- */
 function startDay(msg) {
   const j = FD.st; showTab('day'); setBack(null);
   if (!FD.veh) FD.veh = j.vehicle || 'bike';
   const lc = (j.last_close || {})[FD.veh] || 0;
-  app.innerHTML = '<div class="card"><h2>Start your day · दिन शुरू करें</h2>' + errBox(msg) +
+  const homeBanner = fdHomeAt() ? '<div style="background:#eaf7ee;border:1px solid #bfe3c9;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:14px;color:#1d5c33">\uD83D\uDCCD Tracking on since you left home. Pick your beat and enter the opening meter when you reach ' + esc((j.start_places || []).join(' or ') || 'your start place') + '.</div>' : '';
+  app.innerHTML = '<div class="card"><h2>Start your day · दिन शुरू करें</h2>' + errBox(msg) + homeBanner +
     '<label>Vehicle</label><div class="seg" id="veh"></div>' +
     '<label>Today\'s beat (pick one or two)</label><div class="chips" id="beats"></div>' +
     '<div id="othbox" class="' + (FD.other ? '' : 'hidden') + '"><input id="oth" placeholder="Where are you going today?" value="' + esc(FD.otherTxt) + '" maxlength="80"></div>' +
@@ -176,7 +199,7 @@ function startDay(msg) {
       $('#go').innerHTML = '<span class="spin"></span>Saving…';
       const ph = meter ? await fdPhoto(FD.pic) : {};
       gpsStart();
-      await fdApi('start', Object.assign({ key: rnd(32), vehicle: FD.veh, beats: FD.beats.join(','), other: FD.other ? 1 : 0, other_txt: FD.otherTxt, reading: FD.reading || 0 }, pos, ph), 1);
+      await fdApi('start', Object.assign({ key: rnd(32), vehicle: FD.veh, beats: FD.beats.join(','), other: FD.other ? 1 : 0, other_txt: FD.otherTxt, reading: FD.reading || 0, home_at: fdHomeAt() || '', home_lat: store.get('fd_home_lat') || '', home_lng: store.get('fd_home_lng') || '' }, pos, ph), 1);
       FD.pic = ''; FD.reading = ''; dayHome();
     } catch (e) { startDay(e.message); }
   };
@@ -381,7 +404,7 @@ function endDay(d, msg) {
       if (E.tk) { const u = await upload(E.tk); p.tk_t = u.t; p.tk_n = u.n; }
       await gpsFlush(true);
       await fdApi('end', p, 1);
-      gpsStop(); FD.end = null; dayHome();
+      gpsStop(); fdHomeClear(); FD.end = null; dayHome();
     } catch (e) { endDay(d, e.message); }
   };
 }

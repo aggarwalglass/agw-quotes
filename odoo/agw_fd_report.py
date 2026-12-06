@@ -49,7 +49,11 @@ else:
             continue
         atts = SU['ir.attachment'].search([('res_model', '=', 'x_agw_fd_day'), ('res_id', '=', d.id)])
         photos = ' '.join(['<a href="/web/image/%s" target="_blank">%s</a>' % (a.id, esc(a.name.replace('.jpg', ''))) for a in atts])
-        rows = ['<tr><td>1</td><td>%s%s</td><td>%s</td><td>Logged in%s</td></tr>' % (
+        rows = []
+        if d.x_home_at:
+            rows.append('<tr><td>0</td><td>Left home%s</td><td>%s</td><td>Punched in from home</td></tr>' % (
+                (' <a href="%s" target="_blank">map</a>' % d.x_home_map) if d.x_home_map else '', t(d.x_home_at)))
+        rows += ['<tr><td>1</td><td>%s%s</td><td>%s</td><td>Logged in%s</td></tr>' % (
             esc(d.x_start_place or ''), (' <a href="%s" target="_blank">map</a>' % d.x_start_map) if d.x_start_map else '', t(d.x_start_at),
             (' · meter %s' % d.x_start_reading) if d.x_start_reading else '')]
         n = 1
@@ -95,6 +99,8 @@ else:
         marks = [[round(v.x_in_lat, 5), round(v.x_in_lng, 5), v.x_partner_id.name or ''] for v in vs if v.x_in_lat]
         if d.x_start_lat:
             marks.insert(0, [round(d.x_start_lat, 5), round(d.x_start_lng, 5), 'Start ' + t(d.x_start_at)])
+        if d.x_home_at and d.x_home_lat:
+            marks.insert(0, [round(d.x_home_lat, 5), round(d.x_home_lng, 5), 'Home ' + t(d.x_home_at)])
         if d.x_end_lat:
             marks.append([round(d.x_end_lat, 5), round(d.x_end_lng, 5), 'End ' + t(d.x_end_at)])
         maps.append([d.id, line, marks])
