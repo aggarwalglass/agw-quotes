@@ -131,7 +131,7 @@ html,body{overscroll-behavior-y:contain}
     <button id="nav-rfq" data-view="rfq" hidden>Glass quote requests</button>
     <button id="nav-clients" data-view="clients">Clients</button>
     <button id="nav-options" data-view="options">Glass &amp; colours</button>
-    <button id="nav-firm" data-view="firm">Firm details</button>
+    <button id="nav-firm" data-view="firm" hidden>Firm details</button>
     <button id="nav-team" data-view="team" hidden>Team &amp; devices</button>
   </nav>
 </div></header>
@@ -782,6 +782,7 @@ function bindGate(){
 function render(){
   const nav = $("nav"); if(nav) nav.hidden = gate.state!=="ok";
   const tb = $("#nav-team"); if(tb) tb.hidden = !gate.isAdmin;
+  const fb = $("#nav-firm"); if(fb) fb.hidden = !gate.isAdmin; if(!gate.isAdmin && state.view==="firm") state.view = "quotes";
   const sbn = $("#nav-sales"); if(sbn) sbn.hidden = !state.salesOk;
   const gbn = $("#nav-glass"); if(gbn) gbn.hidden = !state.glassOk;
   const rbn = $("#nav-rfq"); if(rbn) rbn.hidden = !state.salesOk;
