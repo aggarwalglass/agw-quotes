@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>AGW Quote Maker</title>
-<meta name="theme-color" content="#2f3a44">
+<meta name="theme-color" content="#2b2f33">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -14,33 +14,26 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <style>
-/* Layout: one working column (max 980px) under a slim sticky bar; lists and editor share it. Grey "aluminium" neutrals with a cool steel-blue accent. */
-:root{
-  --bg:#eef0f2; --surface:#ffffff; --surface-2:#f5f6f8; --line:#d6dade; --fg:#1d2329; --muted:#5d6670;
-  --accent:#2f5d7c; --accent-ink:#ffffff; --accent-soft:#dfe9f1;
+/* Layout: one working column (max 980px) under a slim sticky bar; lists and editor share it. "Champagne & Graphite": warm ivory ground, graphite bar, champagne-gold accent (matches the quotation PDF). Same look on every phone, dark mode or not. */
+:root{color-scheme:light;
+  --bg:#f5f2ec; --surface:#ffffff; --surface-2:#faf7f1; --line:#e4ddd0; --fg:#23262a; --muted:#6d6a64;
+  --accent:#a8854f; --accent-ink:#ffffff; --accent-soft:#f0e7d8; --accent-deep:#7a5c2e;
+  --bar:#2b2f33; --bar-ink:#f5f2ec; --bar-mute:#c9bfae;
   --ok:#2f7a4f; --ok-soft:#dcefe3; --warn:#9a6a12; --warn-soft:#f6ecd6; --bad:#a63d32; --bad-soft:#f6dfdc;
   --f-display:"Sora",ui-sans-serif,system-ui,sans-serif; --f-body:"Source Sans 3",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --r:8px;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#15191d; --surface:#1d2227; --surface-2:#242a30; --line:#343b43; --fg:#e6e9ec; --muted:#9aa4ae;
-  --accent:#7fb0d3; --accent-ink:#0f1b24; --accent-soft:#22343f;
-  --ok:#7cc79a; --ok-soft:#1f3328; --warn:#e0b45c; --warn-soft:#382d17; --bad:#ec8f84; --bad-soft:#3b2220; color-scheme:dark}}
-:root[data-theme="dark"]{
-  --bg:#15191d; --surface:#1d2227; --surface-2:#242a30; --line:#343b43; --fg:#e6e9ec; --muted:#9aa4ae;
-  --accent:#7fb0d3; --accent-ink:#0f1b24; --accent-soft:#22343f;
-  --ok:#7cc79a; --ok-soft:#1f3328; --warn:#e0b45c; --warn-soft:#382d17; --bad:#ec8f84; --bad-soft:#3b2220; color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.45;font-variant-numeric:tabular-nums}
-body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bar)}
 .wrap{max-width:980px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-header.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+header.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bar);color:var(--bar-ink);border-bottom:2px solid var(--accent)}
 header.bar .wrap{display:flex;align-items:center;gap:16px;padding-block:10px;flex-wrap:wrap}
 .brand{font-family:var(--f-display);font-weight:700;font-size:17px;letter-spacing:-.01em;display:flex;align-items:baseline;gap:8px}
-.brand small{font-family:var(--f-body);font-weight:500;font-size:12px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+.brand small{font-family:var(--f-body);font-weight:500;font-size:12px;color:var(--bar-mute);letter-spacing:.06em;text-transform:uppercase}
 nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
-nav button{background:none;border:0;padding:7px 12px;border-radius:999px;color:var(--muted);font:600 14px var(--f-body);cursor:pointer}
-nav button[aria-current="true"]{background:var(--accent-soft);color:var(--fg)}
+nav button{background:none;border:0;padding:7px 12px;border-radius:999px;color:var(--bar-mute);font:600 14px var(--f-body);cursor:pointer}
+nav button[aria-current="true"]{background:var(--accent);color:#fff}
 main .wrap{padding-block:20px 60px;display:flex;flex-direction:column;gap:18px}
 h1{font-family:var(--f-display);font-size:22px;font-weight:600;margin:0;text-wrap:balance;letter-spacing:-.01em}
 h2{font-family:var(--f-display);font-size:15px;font-weight:600;margin:0 0 10px}
