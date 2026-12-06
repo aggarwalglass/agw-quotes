@@ -28,10 +28,16 @@ body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bar)}
 .wrap{max-width:980px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 header.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bar);color:var(--bar-ink);border-bottom:2px solid var(--accent)}
-header.bar .wrap{display:flex;align-items:center;gap:16px;padding-block:10px;flex-wrap:wrap}
+header.bar .wrap{display:flex;align-items:center;gap:8px 16px;padding-block:10px;flex-wrap:wrap}
 .brand{font-family:var(--f-display);font-weight:700;font-size:17px;letter-spacing:-.01em;display:flex;align-items:baseline;gap:8px}
 .brand small{font-family:var(--f-body);font-weight:500;font-size:12px;color:var(--bar-mute);letter-spacing:.06em;text-transform:uppercase}
-nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+nav{display:flex;gap:4px;flex-wrap:wrap;flex-basis:100%}
+@media (min-width:900px){nav{flex-basis:auto;order:2;margin-left:auto}.hact{order:3;margin-left:0}}
+@media (max-width:520px){.brand small{display:none}}
+.hact{margin-left:auto;display:flex;gap:6px;align-items:center}
+.hact button{background:none;border:1px solid rgba(245,242,236,.28);color:var(--bar-mute);border-radius:999px;font:600 12px var(--f-body);padding:4px 10px;min-height:30px;cursor:pointer}
+.hact button:hover{color:var(--bar-ink);border-color:var(--accent)}
+#nav-refresh{font-size:15px;padding:2px 9px}
 nav button{background:none;border:0;padding:7px 12px;border-radius:999px;color:var(--bar-mute);font:600 14px var(--f-body);cursor:pointer}
 nav button[aria-current="true"]{background:var(--accent);color:#fff}
 main .wrap{padding-block:20px 60px;display:flex;flex-direction:column;gap:18px}
@@ -116,6 +122,7 @@ html,body{overscroll-behavior-y:contain}
 
 <header class="bar"><div class="wrap">
   <div class="brand">AGW Quote Maker <small>Aggarwal Glass</small></div>
+  <div class="hact"><button id="nav-refresh" type="button" title="Refresh" aria-label="Refresh">⟳</button><button id="nav-logout" type="button">Log out</button></div>
   <nav>
     <button id="nav-quotes" data-view="quotes">Quotes</button>
     <button id="nav-products" data-view="products">Products</button>
@@ -126,8 +133,6 @@ html,body{overscroll-behavior-y:contain}
     <button id="nav-options" data-view="options">Glass &amp; colours</button>
     <button id="nav-firm" data-view="firm">Firm details</button>
     <button id="nav-team" data-view="team" hidden>Team &amp; devices</button>
-    <button id="nav-refresh" type="button" title="Refresh">⟳ Refresh</button>
-    <button id="nav-logout" type="button">Log out</button>
   </nav>
 </div></header>
 <main><div class="wrap" id="app"></div></main>
