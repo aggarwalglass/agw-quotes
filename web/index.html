@@ -1147,7 +1147,7 @@ function itemHtml(it, i, r){
       <label class="f">Disc %<input id="it-disc-${i}" data-k="disc" type="text" inputmode="decimal" autocomplete="off" value="${esc(it.disc)}"></label>
       <label class="f">GST<select id="it-gst-${i}" data-k="gst">${gstOpts(it.gst)}</select></label>
       <label class="f desc">Description<textarea id="it-desc-${i}" data-k="desc" rows="2" placeholder="Size, colour, glass, specs">${esc(it.desc)}</textarea></label>
-      <div class="foot"><span class="note">${state.edit && state.edit.gstOn===false ? "Amount (no GST)" : `Taxable Rs. ${inr(r.taxable)} + GST Rs. ${inr(r.tax)}`}</span>
+      <div class="foot"><span class="note">${`Taxable Rs. ${inr(r.taxable)} + GST Rs. ${inr(r.tax)}`}${num(it.incl) ? ` · GST included in Rs. ${inr(num(it.incl)*num(it.qty)*(1-num(it.disc)/100))}` : ""}</span>
         <span class="row"><b>Rs. ${inr(r.total)}</b>
         <button class="btn ghost" data-up="${i}" aria-label="Move up" ${i===0?"disabled":""}>↑</button>
         <button class="btn ghost danger" data-rm="${i}">Remove</button></span></div>
@@ -1545,6 +1545,8 @@ function bind(){
   // live text fields: update model; re-render only amounts on blur/change to keep typing smooth
   document.querySelectorAll("[data-q]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => {
     const k=el.dataset.q; q[k] = k==="gstOn" ? el.value==="yes" : el.value; mark();
+    if(k==="freightGst" && num(q.freightIncl)) q.freight = Math.round(num(q.freightIncl)/(1+gstRate(el.value)/100)*100)/100;
+    if(k==="freight") delete q.freightIncl;
     if(el.tagName==="SELECT" || k==="freight") rerenderKeep(el.id);
   }));
   { const sp = document.getElementById("q-sp"); if(sp) sp.addEventListener("change", () => { const st = staffOf(sp.value); q.sp = st ? {id:st.id, name:st.name||"", phone:st.phone||""} : null; mark(); }); }
@@ -1555,6 +1557,8 @@ function bind(){
   }));
   document.querySelectorAll(".item [data-k]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => {
     const i = +el.closest(".item").dataset.i, k = el.dataset.k; q.items[i][k] = el.value; mark();
+    if(k==="gst" && num(q.items[i].incl)) q.items[i].rate = Math.round(num(q.items[i].incl)/(1+gstRate(el.value)/100)*100)/100;
+    if(k==="rate" || k==="qty" || k==="disc" || k==="name") delete q.items[i].incl;
     if(k==="name"){ const p = state.products.find(x => x.name.toLowerCase()===el.value.trim().toLowerCase()); if(p){ Object.assign(q.items[i], {rate:p.price||0, unit:p.unit||"Nos", hsn:p.hsn||"", gst:gstRate(p.gst), desc:q.items[i].desc||p.desc||""}); rerenderKeep(el.id); return; } }
     if(numericKeys.includes(k)) rerenderKeep(el.id);
   }));
@@ -1656,7 +1660,7 @@ function bind(){
 }
 function rerenderKeep(id){ const el=document.getElementById(id); const pos = el && el.selectionStart; const y=window.scrollY; render(); window.scrollTo(0,y); const n=document.getElementById(id); if(n){ n.focus(); try{ if(pos!=null) n.setSelectionRange(pos,pos);}catch(e){} } }
 const sameState = s => !s || s.trim().toLowerCase() === (state.firm.state||"").trim().toLowerCase();
-function openQuote(q){ { const all = q.gstOn===false; (q.items||[]).forEach(it => { if(all || noGst(it.gst)) it.rate = Math.round(num(it.rate)/(1+gstRate(it.gst)/100)*100)/100; }); if(num(q.freight) && (all || noGst(q.freightGst))) q.freight = Math.round(num(q.freight)/(1+gstRate(q.freightGst)/100)*100)/100; } q.gstOn = true; if(q.client) applyPin(q.client, q); (q.items||[]).forEach(it => { it.gst = gstRate(it.gst); }); q.freightGst = gstRate(q.freightGst); state.edit=q; state.dirty=!q.id; state.confirmDel=false; state.view="edit"; render(); window.scrollTo(0,0); }
+function openQuote(q){ { const all = q.gstOn===false; (q.items||[]).forEach(it => { if(all || noGst(it.gst)){ it.incl = num(it.rate); it.rate = Math.round(it.incl/(1+gstRate(it.gst)/100)*100)/100; } }); if(num(q.freight) && (all || noGst(q.freightGst))){ q.freightIncl = num(q.freight); q.freight = Math.round(q.freightIncl/(1+gstRate(q.freightGst)/100)*100)/100; } } q.gstOn = true; if(q.client) applyPin(q.client, q); (q.items||[]).forEach(it => { it.gst = gstRate(it.gst); }); q.freightGst = gstRate(q.freightGst); state.edit=q; state.dirty=!q.id; state.confirmDel=false; state.view="edit"; render(); window.scrollTo(0,0); }
 
 /* ---------- save ---------- */
 async function saveQuote(){
