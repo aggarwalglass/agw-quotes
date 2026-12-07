@@ -34,6 +34,8 @@ header.bar .wrap{display:flex;align-items:center;gap:8px 16px;padding-block:10px
 nav{display:flex;gap:4px;flex-wrap:wrap;flex-basis:100%}
 @media (min-width:900px){nav{flex-basis:auto;order:2;margin-left:auto}.hact{order:3;margin-left:0}}
 @media (max-width:520px){.brand small{display:none}}
+.szrow{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}.szrow>.note{grid-column:1/-1}
+details.site{margin-top:10px}details.site summary{cursor:pointer;color:var(--muted);font-weight:600;padding:4px 0}
 .hact{margin-left:auto;display:flex;gap:6px;align-items:center}
 .hact button{background:none;border:1px solid rgba(245,242,236,.28);color:var(--bar-mute);border-radius:999px;font:600 12px var(--f-body);padding:4px 10px;min-height:30px;cursor:pointer}
 .hact button:hover{color:var(--bar-ink);border-color:var(--accent)}
@@ -216,9 +218,14 @@ function calc(q){
     taxable+=t; tax+=g; return {taxable:t, tax:g, total:t+g};
   });
   const frIn = q.gstOn===false || (num(q.freight) && noGst(q.freightGst)), frR = gstRate(q.freightGst), fr = frIn ? num(q.freight)/(1+frR/100) : num(q.freight), frTax = frIn ? num(q.freight)-fr : fr*frR/100;
+  const itemsTaxable = taxable;
   taxable += fr; tax += frTax;
+  const chs = (q.charges||[]).filter(x => num(x.amt)).map(x => { const r = gstRate(x.gst), a = num(x.amt);
+    if(q.gstOn===false){ const t = a/(1+r/100); return {name:x.name||"Other charge", gst:r, taxable:t, tax:a-t, total:a}; }
+    return {name:x.name||"Other charge", gst:r, taxable:a, tax:a*r/100, total:a*(1+r/100)}; });
+  chs.forEach(x => { taxable += x.taxable; tax += x.tax; });
   const raw = taxable+tax, grand = Math.round(raw);
-  return {rows, taxable, tax, fr, frTax, round: grand-raw, grand};
+  return {rows, taxable, tax, fr, frTax, chs, itemsTaxable, svcTaxable: taxable - itemsTaxable, round: grand-raw, grand};
 }
 function words(n){
   n = Math.round(n); if(n===0) return "Zero";
@@ -236,11 +243,24 @@ function nextNumber(){
   return p + String(max+1).padStart(3,"0");
 }
 const blankItem = () => ({name:"", desc:"", hsn:"", qty:1, unit:"Nos", rate:0, disc:0, gst:18});
+/* quote number with revision (R1, R2 ...) for PDFs and lists */
+const qNo = q => String(q.number||"") + (num(q.rev) ? ` (R${num(q.rev)})` : "");
+const qFile = q => String(q.number||"").replace(/[\/\\]+/g,"-") + (num(q.rev) ? `-R${num(q.rev)}` : "");
+/* optional glass size on an item: width x height in inches x pieces -> sq ft */
+const itArea = it => { const w = num(it.w), h = num(it.h), n = num(it.pcs) || 1; return w && h ? Math.round(w*h/144*n*100)/100 : 0; };
+const itSizeTxt = it => { const a = itArea(it); if(!a) return ""; const n = num(it.pcs) || 1; return `Size: ${num(it.w)}" x ${num(it.h)}"${n > 1 ? ` x ${n} pcs` : ""} = ${a.toFixed(2)} sq ft`; };
+const noSizes = t => String(t||"").replace(/\b(?:Overall size|Size|Length):.*?\b(?:inch|mm|cm|ft|rft|feet)(?:\s+[WH])?\.(?=\s|$)\s*/gi, "").replace(/\s*\d+(?:\.\d+)?\s*x\s*(?:\d+(?:\.\d+)?|std)\s*(?:inch|mm|cm|ft)\b\.?/gi, "").replace(/\s{2,}/g, " ").trim();
+/* description printed on the PDF: size line (unless the quote hides sizes) + description */
+const itPdfDesc = (it, q) => { const hide = q.showSizes === false; const st = hide ? "" : itSizeTxt(it); const d = hide ? noSizes(it.desc) : String(it.desc||""); return [st, d].filter(Boolean).join("\n"); };
+const INTEREST_LINE = "Interest @ 24% per annum will be charged on overdue payments.";
+const termsOf = q => { let t = String(q.terms||""); if(q.interest && !/interest/i.test(t)) t = (t ? t.replace(/\s+$/,"") + "\n" : "") + INTEREST_LINE; return t; };
+const siteTxt = q => { const st = q.site || {}; return [st.name, st.address].map(x => String(x||"").trim()).filter(Boolean).join(", "); };
 function newQuote(){
   const d = today();
   return {id:null, number:nextNumber(), date:d, validTill:addDays(d, num(state.firm.validityDays)||15), status:"Draft",
     client:{name:"",company:"",phone:"",email:"",address:"",gstin:"",state:state.firm.state||"Punjab"},
-    items:[blankItem()], gstOn:true, taxMode:"intra", freight:0, freightGst:18, notes:"", terms:state.firm.terms||"", sp:spDefault()};
+    items:[blankItem()], gstOn:true, taxMode:"intra", freight:0, freightGst:18, charges:[], notes:"", terms:state.firm.terms||"", sp:spDefault(),
+    rev:0, site:{name:"", address:""}, showSizes:true, interest:true};
 }
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -513,6 +533,7 @@ function drawCombo(doc, s, x, y, w, h, big){
       c.tops.forEach(t => { top -= t.hmm*k; drawUnit(t, cx + (cw - t.wmm*k)/2, top); });
       cx += cw; });
     // overall dimensions
+    if(s._nodim) return;
     const unit = String((units[0]||{}).wu || "inch").toLowerCase(), f = {mm:1, cm:10, inch:25.4, ft:304.8}[unit] || 25.4, fmt = mm => String(Math.round(mm/f*100)/100);
     doc.setDrawColor(...txt); doc.setLineWidth(0.18); const by = base + (big ? 8 : 3.2);
     doc.line(fx, by, fx+fw, by); doc.line(fx, by-1, fx, by+1); doc.line(fx+fw, by-1, fx+fw, by+1);
@@ -886,7 +907,7 @@ function viewQuotes(){
     !state.loaded && !state.slow ? `<div class="empty">Loading quotes…</div>` :
     list.length ? list.map(q => { const sp = quoteSp(q); return `
       <button class="qrow" data-open="${esc(q.id)}">
-        <div><div class="qno">${esc(q.number)}</div><div class="qmeta">${fmtDate(q.date)}</div></div>
+        <div><div class="qno">${esc(qNo(q))}</div><div class="qmeta">${fmtDate(q.date)}</div></div>
         <div class="qname"><b>${esc(q.client?.name||"Unnamed client")}</b><span class="qmeta">${esc([q.client?.company||q.client?.phone||"", sp ? "Salesperson: " + sp.name : "Salesperson: not set"].filter(Boolean).join(" · "))}</span></div>
         <span class="pill ${esc(q.status)}">${esc(q.status)}</span>
         <div class="amt">Rs. ${inr(tot.get(q),0)}</div>
@@ -1146,7 +1167,12 @@ function itemHtml(it, i, r){
       <label class="f">Rate<input id="it-rate-${i}" data-k="rate" type="text" inputmode="decimal" autocomplete="off" value="${esc(it.rate)}"></label>
       <label class="f">Disc %<input id="it-disc-${i}" data-k="disc" type="text" inputmode="decimal" autocomplete="off" value="${esc(it.disc)}"></label>
       <label class="f">GST<select id="it-gst-${i}" data-k="gst">${gstOpts(it.gst)}</select></label>
-      <label class="f desc">Description<textarea id="it-desc-${i}" data-k="desc" rows="2" placeholder="Size, colour, glass, specs">${esc(it.desc)}</textarea></label>
+      ${it.slim || it.blandox ? "" : `<div class="szrow"><span class="note">Glass size (optional)</span>
+        <label class="f">Width (inch)<input id="it-w-${i}" data-k="w" type="text" inputmode="decimal" autocomplete="off" value="${esc(it.w??"")}"></label>
+        <label class="f">Height (inch)<input id="it-h-${i}" data-k="h" type="text" inputmode="decimal" autocomplete="off" value="${esc(it.h??"")}"></label>
+        <label class="f">Pieces<input id="it-pcs-${i}" data-k="pcs" type="text" inputmode="numeric" autocomplete="off" value="${esc(it.pcs??"")}" placeholder="1"></label>
+        <span class="note">${itArea(it) ? `= ${itArea(it).toFixed(2)} sq ft (Qty filled in)` : "Fill width and height to work out sq ft"}</span></div>`}
+      <label class="f desc">Description<textarea id="it-desc-${i}" data-k="desc" rows="2" placeholder="Glass type, colour, specs">${esc(it.desc)}</textarea></label>
       <div class="foot"><span class="note">${`Taxable Rs. ${inr(r.taxable)} + GST Rs. ${inr(r.tax)}`}${num(it.incl) ? ` · GST included in Rs. ${inr(num(it.incl)*num(it.qty)*(1-num(it.disc)/100))}` : ""}</span>
         <span class="row"><b>Rs. ${inr(r.total)}</b>
         <button class="btn ghost" data-up="${i}" aria-label="Move up" ${i===0?"disabled":""}>↑</button>
@@ -1168,10 +1194,13 @@ function viewEdit(){
 
   <section class="panel"><h2>Quote</h2><div class="grid">
     <label class="f">Quote no.<input id="q-number" data-q="number" value="${esc(q.number)}"></label>
+    <label class="f">Revision<select id="q-rev" data-q="rev">${Array.from({length:10},(_,k)=>`<option value="${k}" ${num(q.rev)===k?"selected":""}>${k ? "R"+k : "Original"}</option>`).join("")}</select></label>
     <label class="f">Date<input id="q-date" data-q="date" type="date" value="${esc(q.date)}"></label>
     <label class="f">Valid till<input id="q-valid" data-q="validTill" type="date" value="${esc(q.validTill)}"></label>
     <label class="f">Status<select id="q-status" data-q="status">${["Draft","Sent","Won","Lost"].map(s=>`<option ${q.status===s?"selected":""}>${s}</option>`).join("")}</select></label>
     <label class="f">Salesperson (number on PDF)<select id="q-sp"><option value="">None</option>${gate.staff.filter(x=>x.name||x.phone).map(x=>`<option value="${esc(x.id)}" ${q.sp && q.sp.id===x.id ? "selected" : ""}>${esc(x.name||x.phone)}</option>`).join("")}</select></label>
+    <label class="f">Sizes on PDF<select id="q-sizes" data-q="showSizes"><option value="yes" ${q.showSizes!==false?"selected":""}>Show sizes</option><option value="no" ${q.showSizes===false?"selected":""}>Hide sizes</option></select></label>
+    <label class="f">Overdue interest line<select id="q-interest" data-q="interest"><option value="yes" ${q.interest?"selected":""}>Yes, 24% p.a.</option><option value="no" ${q.interest?"":"selected"}>No</option></select></label>
     <label class="f">PDF style<select id="q-pdfstyle" data-q="pdfStyle"><option value="premium" ${q.pdfStyle!=="simple"?"selected":""}>Premium (cover page)</option><option value="simple" ${q.pdfStyle==="simple"?"selected":""}>Simple</option></select></label>
   </div></section>
 
@@ -1184,7 +1213,11 @@ function viewEdit(){
     <label class="f">PIN code *<input id="c-pin" data-c="pin" inputmode="numeric" maxlength="6" value="${esc(cl.pin||"")}" placeholder="6-digit PIN"></label>
     <label class="f">State (from PIN)<input id="c-state" value="${esc(pinState(cl.pin) || "")}" readonly placeholder="Fills from the PIN"></label>
     <label class="f" style="grid-column:1/-1">Address<textarea id="c-address" data-c="address" rows="2">${esc(cl.address)}</textarea></label>
-  </div></section>
+  </div>
+  <details class="site" ${siteTxt(q) ? "open" : ""}><summary>Site / delivery address (optional)</summary><div class="grid two">
+    <label class="f">Project / site name<input id="s-name" data-s="name" value="${esc((q.site||{}).name||"")}" placeholder="e.g. Kothi no. 12, Model Town"></label>
+    <label class="f">Delivery address<input id="s-address" data-s="address" value="${esc((q.site||{}).address||"")}" placeholder="If different from billing address"></label>
+  </div></details></section>
 
   <section class="panel"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">Items</h2><span class="spacer"></span>
     
@@ -1198,9 +1231,16 @@ function viewEdit(){
     <div class="grid" style="grid-template-columns:1fr 110px;align-content:start">
       <label class="f">Freight / transport (Rs.)<input id="q-freight" data-q="freight" type="text" inputmode="decimal" autocomplete="off" value="${esc(q.freight)}"></label>
       <label class="f">GST<select id="q-fgst" data-q="freightGst">${gstOpts(q.freightGst)}</select></label>
+      ${(q.charges||[]).map((x,i) => `<label class="f">${esc(x.name||"Other charge")} (Rs.)<input id="ch-amt-${i}" data-ch="${i}:amt" type="text" inputmode="decimal" autocomplete="off" value="${esc(x.amt)}"></label>
+        <label class="f">GST<select id="ch-gst-${i}" data-ch="${i}:gst">${gstOpts(x.gst)}</select></label>
+        <div class="row" style="grid-column:1/-1;margin-top:-4px"><input id="ch-name-${i}" data-ch="${i}:name" value="${esc(x.name)}" aria-label="Charge name" style="flex:1;min-width:0"><button class="btn ghost danger" data-ch-rm="${i}">Remove</button></div>`).join("")}
+      <div class="row" style="grid-column:1/-1;flex-wrap:wrap;gap:6px">
+        ${(q.charges||[]).some(x=>/install/i.test(x.name)) ? "" : `<button class="btn" data-ch-add="Installation">+ Installation</button>`}
+        ${(q.charges||[]).some(x=>/load/i.test(x.name)) ? "" : `<button class="btn" data-ch-add="Loading / unloading">+ Loading / unloading</button>`}
+        <button class="btn" data-ch-add="Other charge">+ Other charge</button></div>
     </div>
     <div class="totals">
-      ${c.fr ? `<div><span>${q.gstOn===false ? "Items" : "Items (before GST)"}</span><span>Rs. ${inr(c.taxable - c.fr)}</span></div><div><span>Freight</span><span>Rs. ${inr(c.fr)}</span></div>${q.gstOn===false ? "" : `<div class="note"><span>GST on freight (${gstRate(q.freightGst)}%)</span><span>Rs. ${inr(c.frTax)}</span></div>`}` : ""}
+      ${c.svcTaxable ? `<div><span>Material total${q.gstOn===false ? "" : " (before GST)"}</span><span>Rs. ${inr(c.itemsTaxable)}</span></div>${c.fr ? `<div class="note"><span>Freight / transport</span><span>Rs. ${inr(c.fr)}</span></div>` : ""}${c.chs.map(x => `<div class="note"><span>${esc(x.name)}</span><span>Rs. ${inr(x.taxable)}</span></div>`).join("")}<div><span>Services total${q.gstOn===false ? "" : " (before GST)"}</span><span>Rs. ${inr(c.svcTaxable)}</span></div>` : ""}
       <div><span>${q.gstOn===false ? "Sub-total" : "Taxable value"}</span><span>Rs. ${inr(c.taxable)}</span></div>
       ${q.gstOn===false ? "" : q.taxMode==="intra" ? `<div><span>CGST</span><span>Rs. ${inr(half)}</span></div><div><span>SGST</span><span>Rs. ${inr(half)}</span></div>` : `<div><span>IGST</span><span>Rs. ${inr(c.tax)}</span></div>`}
       <div><span>Round off</span><span>${c.round>=0?"":"−"}Rs. ${inr(Math.abs(c.round))}</span></div>
@@ -1544,11 +1584,15 @@ function bind(){
   const numericKeys = ["qty","rate","disc","gst"];
   // live text fields: update model; re-render only amounts on blur/change to keep typing smooth
   document.querySelectorAll("[data-q]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => {
-    const k=el.dataset.q; q[k] = k==="gstOn" ? el.value==="yes" : el.value; mark();
+    const k=el.dataset.q; q[k] = (k==="gstOn" || k==="showSizes" || k==="interest") ? el.value==="yes" : k==="rev" ? num(el.value) : el.value; mark();
     if(k==="freightGst" && num(q.freightIncl)) q.freight = Math.round(num(q.freightIncl)/(1+gstRate(el.value)/100)*100)/100;
     if(k==="freight") delete q.freightIncl;
     if(el.tagName==="SELECT" || k==="freight") rerenderKeep(el.id);
   }));
+  document.querySelectorAll("[data-s]").forEach(el => el.addEventListener("input", () => { q.site = q.site || {}; q.site[el.dataset.s] = el.value; mark(); }));
+  document.querySelectorAll("[data-ch]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => { const [i,k] = el.dataset.ch.split(":"); q.charges[+i][k] = el.value; mark(); if(el.tagName==="SELECT" || k==="amt") rerenderKeep(el.id); }));
+  document.querySelectorAll("[data-ch-rm]").forEach(b => b.addEventListener("click", () => { q.charges.splice(+b.dataset.chRm,1); state.dirty=true; render(); }));
+  document.querySelectorAll("[data-ch-add]").forEach(b => b.addEventListener("click", () => { q.charges = q.charges || []; q.charges.push({name:b.dataset.chAdd, amt:"", gst:18}); state.dirty=true; render(); const el = $(`#ch-amt-${q.charges.length-1}`); el && el.focus(); }));
   { const sp = document.getElementById("q-sp"); if(sp) sp.addEventListener("change", () => { const st = staffOf(sp.value); q.sp = st ? {id:st.id, name:st.name||"", phone:st.phone||""} : null; mark(); }); }
   document.querySelectorAll("[data-c]").forEach(el => el.addEventListener("input", () => {
     q.client[el.dataset.c] = el.value; mark();
@@ -1560,6 +1604,7 @@ function bind(){
     if(k==="gst" && num(q.items[i].incl)) q.items[i].rate = Math.round(num(q.items[i].incl)/(1+gstRate(el.value)/100)*100)/100;
     if(k==="rate" || k==="qty" || k==="disc" || k==="name") delete q.items[i].incl;
     if(k==="name"){ const p = state.products.find(x => x.name.toLowerCase()===el.value.trim().toLowerCase()); if(p){ Object.assign(q.items[i], {rate:p.price||0, unit:p.unit||"Nos", hsn:p.hsn||"", gst:gstRate(p.gst), desc:q.items[i].desc||p.desc||""}); rerenderKeep(el.id); return; } }
+    if(k==="w" || k==="h" || k==="pcs"){ const it = q.items[i], a = itArea(it); if(a){ it.qty = a; if(!it.unit || /^(nos|sq\.?\s?ft)$/i.test(it.unit)) it.unit = "Sq.ft"; delete it.incl; } rerenderKeep(el.id); return; }
     if(numericKeys.includes(k)) rerenderKeep(el.id);
   }));
   document.querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", () => { q.items.splice(+b.dataset.rm,1); if(!q.items.length) q.items.push(blankItem()); state.dirty=true; render(); }));
@@ -1686,7 +1731,7 @@ async function saveQuote(){
 
 /* ---------- PDF ---------- */
 function drawSystem(doc, it, x, y, w, h){
-  if((it.slim||{}).combo) return drawCombo(doc, it.slim, x, y, w, h, false);
+  if((it.slim||{}).combo) return drawCombo(doc, it._nodim ? {...it.slim, _nodim:true} : it.slim, x, y, w, h, false);
   try{
     const s = it.slim || it.blandox || {}; const sys = String(s.system||"").toUpperCase();
     const P = state.prices || {};
@@ -1726,8 +1771,8 @@ function drawSystem(doc, it, x, y, w, h){
     doc.setFont("helvetica","normal"); doc.setFontSize(5.8); doc.setTextColor(95);
     const wTxt = `W ${s.width} ${String(s.widthUnit||"FT").toLowerCase()}`;
     const hTxt = hBlank ? `H ${ft1(hft)} ft` : `H ${s.height} ${String(s.heightUnit||"FT").toLowerCase()}`;
-    doc.text(wTxt, fx+fw/2, fy+fh+3.6, {align:"center"});
-    doc.text(hTxt, fx-1.6, fy+fh/2 + doc.getTextWidth(hTxt)/2, {angle:90});
+    if(!it._nodim){ doc.text(wTxt, fx+fw/2, fy+fh+3.6, {align:"center"});
+    doc.text(hTxt, fx-1.6, fy+fh/2 + doc.getTextWidth(hTxt)/2, {angle:90}); }
     doc.setTextColor(30); doc.setDrawColor(200,204,208); doc.setLineWidth(0.2);
   }catch(e){ /* a drawing problem must never stop the PDF */ }
 }
@@ -1821,7 +1866,7 @@ function pxCover(doc, q, f, slimCount){
   if(cl.company){ doc.text(doc.splitTextToSize(cl.company, 160).slice(0,2), cx, y, {align:"center"}); }
   const n = q.items.filter(it => String(it.name||"").trim()).length;
   doc.setFontSize(8); doc.text(`${slimCount ? slimCount+(slimCount>1?" SYSTEMS":" SYSTEM") : n+(n>1?" ITEMS":" ITEM")}  /  ${longDate(q.date)}`, cx, 247, {align:"center"});
-  doc.setFontSize(9.5); doc.setTextColor(...PX.ink); doc.text(`Quotation ${q.number}`, cx, 256, {align:"center"});
+  doc.setFontSize(9.5); doc.setTextColor(...PX.ink); doc.text(`Quotation ${qNo(q)}`, cx, 256, {align:"center"});
   doc.setFillColor(...PX.gold); doc.rect(30, 265, W-60, 1.5, "F");
   doc.setFontSize(7); doc.setTextColor(...PX.mute); doc.text(slimCount ? "DRAWINGS  /  SPECIFICATIONS  /  QUOTATION" : "SPECIFICATIONS  /  QUOTATION", cx, 274, {align:"center"});
   const contact = q.sp && (q.sp.name || q.sp.phone) ? `Your contact: ${[q.sp.name, q.sp.phone].filter(Boolean).join("  ·  ")}` : ""; if(contact){ doc.setFontSize(7.5); doc.text(contact, cx, 280, {align:"center"}); }
@@ -1832,7 +1877,7 @@ function pxHeader(doc, q, f, right){
   doc.setFont("helvetica","bold"); doc.setFontSize(15); doc.setTextColor(...PX.gold); doc.text(String(f.name||"").toUpperCase(), M, 21);
   doc.setFont("helvetica","normal"); doc.setFontSize(6.5); doc.setTextColor(...PX.mute); doc.text(tagOf(f).toUpperCase(), M, 26);
   doc.setFont("helvetica","bold"); doc.setFontSize(8.5); doc.setTextColor(...PX.ink); doc.text(right, W-M, 19, {align:"right"});
-  doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(...PX.mute); doc.text(`${String((q.client||{}).name||"").toUpperCase()}  /  ${q.number}`, W-M, 25, {align:"right"});
+  doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(...PX.mute); doc.text(`${String((q.client||{}).name||"").toUpperCase()}  /  ${qNo(q)}`, W-M, 25, {align:"right"});
   doc.setDrawColor(...PX.gold); doc.setLineWidth(0.35); doc.line(M, 30, W-M, 30);
 }
 
@@ -1844,7 +1889,7 @@ function pxCard(doc, x, no, y0, gOn){
   const colour = s.colour || "";
   doc.setFillColor(...PX.ink); doc.rect(M+14, y0+16, 70, 5.5, "F");
   doc.setFontSize(6.5); doc.setTextColor(255); doc.text(`${slim(s.system||"")} - ${colour}`.slice(0,48), M+49, y0+19.8, {align:"center"});
-  drawSystem(doc, it, M+12, y0+25, 74, 80);
+  drawSystem(doc, x.hideSizes ? {...it, _nodim:true} : it, M+12, y0+25, 74, 80);
   const tx = M+96, tw = cw-104; let y = y0+15;
   doc.setFont("helvetica","bold"); doc.setTextColor(...PX.ink); let tfs = 13.5; doc.setFontSize(tfs);
   let tl = doc.splitTextToSize(it.name||"", tw); if(tl.length>2){ tfs = 11.5; doc.setFontSize(tfs); tl = doc.splitTextToSize(it.name||"", tw).slice(0,3); }
@@ -1861,7 +1906,7 @@ function pxCard(doc, x, no, y0, gOn){
     if(sub){ y += 3.6; doc.setFontSize(7.2); doc.setTextColor(...PX.mute); doc.text(sub, tx, y); }
     y += gap; };
   field("SYSTEM", (s.range ? rangeBrand(s.range) + " · " : "") + (s.combo ? "Combination" : slim(s.system||"")));
-  field(s.combo ? "OVERALL SIZE" : "SIZE", d.entered, d.mmTxt);
+  if(!x.hideSizes) field(s.combo ? "OVERALL SIZE" : "SIZE", d.entered, d.mmTxt);
   if(s.combo){
     field("UNITS", (s.units||[]).map((u,i) => `${u.label}: ${u.qty > 1 ? u.qty + " x " : ""}${u.width} x ${String(u.height??"").trim()==="" ? "std" : u.height}`).join(", "));
     const gs = [...new Set((s.units||[]).flatMap(u => (u.glass||[]).map(l => l.desc ? `${l.glass} - ${l.desc}` : l.glass)))];
@@ -1948,7 +1993,7 @@ function pxElevation(doc, x, no, q, f){
   doc.setFont("helvetica","bold"); doc.setFontSize(15); doc.setTextColor(...PX.gold); doc.text(String(f.name||"").toUpperCase(), 13, 18);
   doc.setFontSize(6.3); doc.setTextColor(...PX.ink); doc.text(tagOf(f).toUpperCase(), 13, 23);
   doc.setFontSize(8.5); doc.text("CLIENT REVIEW DRAWING", W-13, 16, {align:"right"});
-  doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(...PX.mute); doc.text(`${String((q.client||{}).name||"").toUpperCase()}  /  ${q.number}`, W-13, 22, {align:"right"});
+  doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(...PX.mute); doc.text(`${String((q.client||{}).name||"").toUpperCase()}  /  ${qNo(q)}`, W-13, 22, {align:"right"});
   doc.setDrawColor(...PX.gold); doc.setLineWidth(0.3); doc.line(13, 26.5, W-13, 26.5);
   const title = `ELEVATION ${pad2(no)}  ·  ${s.room || slim(s.system||"")}`;
   doc.setFont("helvetica","bold"); doc.setFontSize(14.5); doc.setTextColor(...PX.ink); doc.text(title, 13, 37);
@@ -1979,8 +2024,8 @@ function pxQuote(doc, q, f, c){
   doc.setFont("helvetica","bold"); doc.setFontSize(18); doc.setTextColor(...PX.gold); doc.text(String(f.name||"").toUpperCase(), M, 24);
   doc.setFontSize(6.5); doc.setTextColor(...PX.ink); doc.text(tagOf(f).toUpperCase(), M, 29);
   doc.setFontSize(20); doc.text("QUOTATION", W-M, 24, {align:"right"});
-  doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(...PX.mute); doc.text(q.number, W-M, 30, {align:"right"});
-  const clientTxt = [cl.name, cl.company, cl.address, [cl.phone, cl.email].filter(Boolean).join("  |  "), [cl.gstin ? "GSTIN: "+cl.gstin : "", cl.state ? "State: "+cl.state : ""].filter(Boolean).join("   ")].filter(Boolean).join("\n");
+  doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(...PX.mute); doc.text(qNo(q), W-M, 30, {align:"right"});
+  const clientTxt = [cl.name, cl.company, cl.address, [cl.phone, cl.email].filter(Boolean).join("  |  "), [cl.gstin ? "GSTIN: "+cl.gstin : "", cl.state ? "State: "+cl.state : ""].filter(Boolean).join("   "), siteTxt(q) ? "Site / delivery: " + siteTxt(q) : ""].filter(Boolean).join("\n");
   const fromTxt = [`From: ${f.name}${f.address ? ", "+String(f.address).replace(/\n/g,", ") : ""}`, [f.gstin ? "GSTIN: "+f.gstin : ""].filter(Boolean).join("  |  "), q.sp && (q.sp.name || q.sp.phone) ? `Your contact: ${[q.sp.name, q.sp.phone].filter(Boolean).join(", ")}` : ""].filter(Boolean).join("\n");
   doc.autoTable({ startY:37, theme:"plain", margin:{left:M,right:M},
     head:[["Prepared for","Quotation date","Valid until"]],
@@ -1993,7 +2038,7 @@ function pxQuote(doc, q, f, c){
   doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(...PX.gold); doc.text("SCOPE & PRICING", M+2, y); y += 3.5;
   const anyHsn = q.items.some(it=>String(it.hsn||"").trim()), anyDisc = q.items.some(it=>num(it.disc));
   const cols = [{h:"No.", w:11, a:"center", v:(it,r,i)=>String(i+1)}];
-  cols.push({h:"Description", w:"auto", desc:true, v:it=>{ const s = it.slim||it.blandox; const nm = (s && s.room ? s.room+" - " : "") + (it.name||""); return nm + (it.desc ? "\n"+it.desc : ""); }});
+  cols.push({h:"Description", w:"auto", desc:true, v:it=>{ const s = it.slim||it.blandox; const nm = (s && s.room ? s.room+" - " : "") + (it.name||""); const d = itPdfDesc(it, q); return nm + (d ? "\n"+d : ""); }});
   if(anyHsn) cols.push({h:"HSN", w:14, v:it=>it.hsn||""});
   cols.push({h:"Qty", w:15, a:"center", v:it=>`${num(it.qty)} ${it.unit||""}`});
   cols.push({h:"Rate", w:23, a:"right", v:it=>"Rs "+inr(num(it.rate),0)});
@@ -2002,7 +2047,10 @@ function pxQuote(doc, q, f, c){
   cols.push({h:"Amount", w:25, a:"right", v:(it,r)=>"Rs "+inr(gOn ? r.total : r.taxable, 0)});
   const body = q.items.map((it,i) => cols.map(cc => cc.v(it, c.rows[i], i)));
   const nameOf = q.items.map(it => { const s = it.slim||it.blandox; return (s && s.room ? s.room+" - " : "") + (it.name||""); });
-  if(c.fr){ body.push(cols.map(cc => cc.desc ? "Freight / transport" : (cc.h==="Rate"||cc.h==="Taxable") ? "Rs "+inr(c.fr,0) : cc.h==="GST" ? num(q.freightGst)+"%" : cc.h==="Amount" ? "Rs "+inr(gOn ? c.fr+c.frTax : c.fr, 0) : "")); nameOf.push("Freight / transport"); }
+  const svc = [...(c.fr ? [{name:"Freight / transport", taxable:c.fr, tax:c.frTax, gst:num(q.freightGst)}] : []), ...c.chs];
+  let svcHead = -1;
+  if(svc.length){ svcHead = body.length; body.push(cols.map(cc => cc.desc ? "SERVICES" : "")); nameOf.push("SERVICES");
+    svc.forEach(x => { body.push(cols.map(cc => cc.desc ? x.name : (cc.h==="Rate"||cc.h==="Taxable") ? "Rs "+inr(x.taxable,0) : cc.h==="GST" ? x.gst+"%" : cc.h==="Amount" ? "Rs "+inr(gOn ? x.taxable+x.tax : x.taxable, 0) : "")); nameOf.push(x.name); }); }
   const dIdx = cols.findIndex(cc=>cc.desc);
   const colStyles = {}; cols.forEach((cc,k) => { colStyles[k] = cc.a ? {cellWidth:cc.w, halign:cc.a} : {cellWidth:cc.w}; });
   doc.autoTable({ startY:y, theme:"plain", margin:{left:M,right:M, bottom:22, top:18},
@@ -2010,6 +2058,7 @@ function pxQuote(doc, q, f, c){
     styles:{font:"helvetica", fontSize:8.5, textColor:PX.ink, cellPadding:{top:3.2,bottom:3.2,left:2.6,right:2.6}, valign:"middle", lineHeight:1.15},
     headStyles:{fillColor:PX.gold, textColor:255, fontStyle:"bold", fontSize:7.8},
     alternateRowStyles:{fillColor:PX.soft}, columnStyles:colStyles,
+    didParseCell: dd => { if(dd.section==="body" && dd.row.index===svcHead){ dd.cell.styles.fillColor = [255,255,255]; dd.cell.styles.cellPadding = {top:4.5,bottom:1.5,left:2.6,right:2.6}; } },
     willDrawCell: dd => { if(dd.section==="body" && dd.column.index===dIdx){ dd.cell._lines = dd.cell.text; dd.cell.text = []; } },
     didDrawCell: dd => { if(dd.section!=="body") return;
       doc.setDrawColor(...PX.rule); doc.setLineWidth(0.2); doc.line(dd.cell.x, dd.cell.y+dd.cell.height, dd.cell.x+dd.cell.width, dd.cell.y+dd.cell.height);
@@ -2020,7 +2069,7 @@ function pxQuote(doc, q, f, c){
         doc.setFont("helvetica","normal"); } } });
   y = doc.lastAutoTable.finalY + 7;
   if(y > 222){ doc.addPage("a4","portrait"); y = 24; }
-  const tRows = gOn ? [["Taxable value", inr(c.taxable)], ...(intra ? [["CGST", inr(c.tax/2)],["SGST", inr(c.tax/2)]] : [["IGST", inr(c.tax)]]), ["Round off", (c.round<0?"-":"")+inr(Math.abs(c.round))]] : [["Sub-total", inr(c.taxable)], ["Round off", (c.round<0?"-":"")+inr(Math.abs(c.round))]];
+  const tRows = [...(c.svcTaxable ? [["Material total", inr(c.itemsTaxable)], ["Services total", inr(c.svcTaxable)]] : []), ...(gOn ? [["Taxable value", inr(c.taxable)], ...(intra ? [["CGST", inr(c.tax/2)],["SGST", inr(c.tax/2)]] : [["IGST", inr(c.tax)]]), ["Round off", (c.round<0?"-":"")+inr(Math.abs(c.round))]] : [["Sub-total", inr(c.taxable)], ["Round off", (c.round<0?"-":"")+inr(Math.abs(c.round))]])];
   const tx = W-M-84; doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.setTextColor(...PX.mute);
   tRows.forEach(([a,b]) => { doc.text(a, tx+4, y); doc.setTextColor(...PX.ink); doc.text("Rs "+b, W-M-4, y, {align:"right"}); doc.setTextColor(...PX.mute); y += 5; });
   y += 1; doc.setFillColor(...PX.gold); doc.rect(tx, y, 84, 11, "F");
@@ -2033,7 +2082,7 @@ function pxQuote(doc, q, f, c){
     if(y + 8 + lines.length*3.6 > 270){ doc.addPage("a4","portrait"); y = 24; }
     doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(...PX.gold); doc.text(title, M+2, y);
     doc.setFont("helvetica","normal"); doc.setFontSize(7.8); doc.setTextColor(...PX.mute); doc.text(lines, M+2, y+5.5); y += 9 + lines.length*3.6; };
-  block("NOTES", q.notes, false); block("TERMS & NOTES", q.terms, true);
+  block("NOTES", q.notes, false); block("TERMS & NOTES", termsOf(q), true);
   { const need = (payLines(f).length || f.upiId || f.bank) ? 46 : 0; if(need && y + need > 270){ doc.addPage("a4","portrait"); y = 24; } const ph = drawPayBox(doc, M, y, W-2*M, f, PX.gold); if(ph) y += ph + 7; }
   if(y > 252){ doc.addPage("a4","portrait"); y = 24; }
   y += 3; doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.setTextColor(...PX.ink); doc.text(`For ${f.name}`, M+2, y);
@@ -2052,9 +2101,9 @@ function buildPremium(doc, q, f, c){
       pxHeader(doc, q, f, "PRODUCT DETAILS");
       doc.setFont("helvetica","normal"); doc.setFontSize(7.3); doc.setTextColor(...PX.mute);
       doc.text(`TOTAL SYSTEMS: ${slims.length}  /  TOTAL SETS: ${sets}`, 16, 38); doc.text(`PRODUCT SHEET ${pad2(k/2+1)}`, 194, 38, {align:"right"});
-      [slims[k], slims[k+1]].filter(Boolean).forEach((x,j) => pxCard(doc, x, k+j+1, 44 + j*119, gOn));
+      [slims[k], slims[k+1]].filter(Boolean).forEach((x,j) => pxCard(doc, {...x, hideSizes: q.showSizes === false}, k+j+1, 44 + j*119, gOn));
     }
-    slims.forEach((x,k) => { pxElevation(doc, x, k+1, q, f); kinds.push("elev"); });
+    if(q.showSizes !== false) slims.forEach((x,k) => { pxElevation(doc, x, k+1, q, f); kinds.push("elev"); });
   }
   const before = doc.getNumberOfPages();
   pxQuote(doc, q, f, c);
@@ -2069,7 +2118,7 @@ function buildPremium(doc, q, f, c){
 
 async function savePdf(doc, q){
   const cl = q.client||{};
-  const name = `${q.number.replace(/[\/\\]+/g,"-")} ${cl.name||"Quote"}.pdf`.replace(/[^\w .\-]+/g,"");
+  const name = `${qFile(q)} ${cl.name||"Quote"}.pdf`.replace(/[^\w .\-]+/g,"");
   try{ await saveFile(name, doc.output("blob")); }catch(e){ toast("PDF not saved: "+(e.message||e)); }
 }
 
@@ -2085,13 +2134,13 @@ async function makePdf(){
   doc.text([f.address, [f.gstin?`GSTIN: ${f.gstin}`:"", q.sp && q.sp.phone ? `${q.sp.name ? q.sp.name+": " : ""}${q.sp.phone}` : ""].filter(Boolean).join("   |   ")].filter(Boolean), M, 19);
   doc.setFont("helvetica","bold"); doc.setFontSize(15); doc.text("QUOTATION", W-M, 13, {align:"right"});
   doc.setFont("helvetica","normal"); doc.setFontSize(8.5);
-  doc.text([`No: ${q.number}`, `Date: ${fmtDate(q.date)}`, `Valid till: ${fmtDate(q.validTill)}`], W-M, 19, {align:"right"});
+  doc.text([`No: ${qNo(q)}`, `Date: ${fmtDate(q.date)}`, `Valid till: ${fmtDate(q.validTill)}`], W-M, 19, {align:"right"});
   doc.setTextColor(30);
   let y = 38; const cl = q.client;
   doc.setFont("helvetica","bold"); doc.setFontSize(8); doc.setTextColor(110); doc.text("BILL TO", M, y);
   doc.setTextColor(30); doc.setFontSize(11); doc.text(cl.name||"", M, y+6);
   doc.setFont("helvetica","normal"); doc.setFontSize(9);
-  const billLines = [cl.company, ...(doc.splitTextToSize(cl.address||"", 110)), [cl.phone, cl.email].filter(Boolean).join("  |  "), [cl.gstin?`GSTIN: ${cl.gstin}`:"", cl.state?`State: ${cl.state}`:""].filter(Boolean).join("   ")].filter(Boolean);
+  const billLines = [cl.company, ...(doc.splitTextToSize(cl.address||"", 110)), [cl.phone, cl.email].filter(Boolean).join("  |  "), [cl.gstin?`GSTIN: ${cl.gstin}`:"", cl.state?`State: ${cl.state}`:""].filter(Boolean).join("   "), ...(siteTxt(q) ? doc.splitTextToSize("Site / delivery: " + siteTxt(q), 120) : [])].filter(Boolean);
   doc.text(billLines, M, y+11);
   y = y + 13 + billLines.length*4;
   const intra = q.taxMode==="intra", gOn = true;
@@ -2099,7 +2148,7 @@ async function makePdf(){
   const anyDesign = q.items.some(isSlim), anyHsn = q.items.some(it=>String(it.hsn||"").trim()), anyDisc = q.items.some(it=>num(it.disc));
   const cols = [{h:"#", w:7, a:"center", v:(it,r,i)=>i+1}];
   if(anyDesign) cols.push({h:"Design", w:36, design:true, v:()=>""});
-  cols.push({h:"Item & description", w:"auto", desc:true, v:it=>it.name + (it.desc?`\n${it.desc}`:"")});
+  cols.push({h:"Item & description", w:"auto", desc:true, v:it=>{ const d = itPdfDesc(it, q); return it.name + (d ? `\n${d}` : ""); }});
   if(anyHsn) cols.push({h:"HSN", w:14, v:it=>it.hsn||""});
   cols.push({h:"Qty", w:16, a:"right", v:it=>`${num(it.qty)} ${it.unit||""}`});
   cols.push({h:"Rate", w:20, a:"right", v:it=>inr(num(it.rate))});
@@ -2107,7 +2156,7 @@ async function makePdf(){
   if(gOn){ cols.push({h:"Taxable", w:21, a:"right", v:(it,r)=>inr(r.taxable)}); cols.push({h:"GST", w:11, a:"right", v:it=>num(it.gst)+"%"}); }
   cols.push({h:"Amount", w:23, a:"right", v:(it,r)=>inr(gOn ? r.total : r.taxable)});
   const body = q.items.map((it,i) => cols.map(cl => cl.v(it, c.rows[i], i)));
-  if(c.fr) body.push(cols.map(cl => cl.desc ? "Freight / transport" : (cl.h==="Rate"||cl.h==="Taxable") ? inr(c.fr) : cl.h==="GST" ? num(q.freightGst)+"%" : cl.h==="Amount" ? inr(gOn ? c.fr+c.frTax : c.fr) : ""));
+  [...(c.fr ? [{name:"Freight / transport", taxable:c.fr, tax:c.frTax, gst:num(q.freightGst)}] : []), ...c.chs].forEach(x => body.push(cols.map(cl => cl.desc ? x.name : (cl.h==="Rate"||cl.h==="Taxable") ? inr(x.taxable) : cl.h==="GST" ? x.gst+"%" : cl.h==="Amount" ? inr(gOn ? x.taxable+x.tax : x.taxable) : "")));
   const dIdx = cols.findIndex(cl=>cl.design);
   const colStyles = {}; cols.forEach((cl,k) => { colStyles[k] = cl.a ? {cellWidth:cl.w, halign:cl.a} : {cellWidth:cl.w}; });
   doc.autoTable({ startY:y,
@@ -2130,7 +2179,7 @@ async function makePdf(){
   const block = (title, text) => { if(!text) return; const lines = doc.splitTextToSize(text, W-2*M); if(y + 6 + lines.length*4 > 280){ doc.addPage(); y=20; }
     doc.setFont("helvetica","bold"); doc.setFontSize(8); doc.setTextColor(110); doc.text(title, M, y); doc.setTextColor(30);
     doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.text(lines, M, y+5); y += 8 + lines.length*4; };
-  block("NOTES", q.notes); block("TERMS & CONDITIONS", q.terms);
+  block("NOTES", q.notes); block("TERMS & CONDITIONS", termsOf(q));
   { const need = (payLines(f).length || f.upiId || f.bank) ? 46 : 0; if(need && y + need > 272){ doc.addPage(); y = 20; } const ph = drawPayBox(doc, M, y, W-2*M, f, [74,81,89]); if(ph) y += ph + 6; }
   if(y > 262){ doc.addPage(); y = 20; }
   doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.text(`For ${f.name}`, W-M, y+4, {align:"right"});
@@ -2140,8 +2189,8 @@ async function makePdf(){
       let py = 28; ph.forEach(x => { if(py > 200){ doc.addPage(); py = 20; }
         doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(30); doc.text(doc.splitTextToSize(`${x.i+1}. ${x.it.name}`, W-2*M)[0], M, py);
         pdfPhoto(doc, x.it.slim.photo, M, py+3, W-2*M, 82); py += 92; }); } }
-  const pages = doc.getNumberOfPages(); for(let p=1;p<=pages;p++){ doc.setPage(p); doc.setFontSize(7.5); doc.setTextColor(140); doc.text(`${q.number}  ·  Page ${p} of ${pages}`, W/2, 292, {align:"center"}); }
-  const name = `${q.number.replace(/[\/\\]+/g,"-")} ${cl.name||"Quote"}.pdf`.replace(/[^\w .\-]+/g,"");
+  const pages = doc.getNumberOfPages(); for(let p=1;p<=pages;p++){ doc.setPage(p); doc.setFontSize(7.5); doc.setTextColor(140); doc.text(`${qNo(q)}  ·  Page ${p} of ${pages}`, W/2, 292, {align:"center"}); }
+  const name = `${qFile(q)} ${cl.name||"Quote"}.pdf`.replace(/[^\w .\-]+/g,"");
   try{ await saveFile(name, doc.output("blob")); }catch(e){ toast("PDF not saved: "+(e.message||e)); }
 }
 
@@ -2150,7 +2199,8 @@ async function exportCsv(){
   const cell = v => `"${String(v??"").replace(/"/g,'""')}"`;
   const rows = [["Order Reference","Order Date","Validity","Status","Customer","Customer Company","Customer Phone","Customer GSTIN","Customer State","Product","Description","HSN","Quantity","Unit","Unit Price","Discount (%)","Taxes","Subtotal"]];
   state.quotes.forEach(q => { const c = calc(q); (q.items||[]).forEach((it,i) => rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,it.name,it.desc,it.hsn,num(it.qty),it.unit,num(it.rate),num(it.disc),`GST ${num(it.gst)}%`,c.rows[i].taxable.toFixed(2)]));
-    if(num(q.freight)) rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,"Freight","","",1,"Job",num(q.freight),0,`GST ${num(q.freightGst)}%`,num(q.freight).toFixed(2)]); });
+    if(num(q.freight)) rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,"Freight","","",1,"Job",num(q.freight),0,`GST ${num(q.freightGst)}%`,num(q.freight).toFixed(2)]);
+    (q.charges||[]).filter(x=>num(x.amt)).forEach(x => rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,x.name||"Other charge","","",1,"Job",num(x.amt),0,`GST ${num(x.gst)}%`,num(x.amt).toFixed(2)])); });
   const csv = "﻿" + rows.map(r => r.map(cell).join(",")).join("\r\n");
   try{ await saveFile(`AGW quotes ${today()}.csv`, new Blob([csv],{type:"text/csv"})); }
   catch(e){ if(e && e.code!=="declined" && e.code!=="cancelled") toast("CSV not saved: "+(e.message||e.code)); }
