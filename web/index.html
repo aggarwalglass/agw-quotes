@@ -160,6 +160,7 @@ const blankC = () => ({id:"", name:"", adj:""});
 const blankP = () => ({name:"", code:"", price:"", unit:"Nos", hsn:"", gst:18, category:""});
 // Pavas 7 Dec 2026: GST is always charged; each item can have its own rate, 18% by default.
 const GST_RATES = [5, 12, 18, 28, 40];
+const noGst = v => v!==undefined && v!==null && v!=="" && num(v)===0; // old items marked "No GST": amount is GST included
 const gstRate = v => { const n = num(v); return GST_RATES.includes(n) ? n : 18; };
 // Pavas 7 Dec 2026: client PIN code is required; the state and the GST type (CGST+SGST or IGST) follow from it.
 function pinState(pin){
@@ -209,10 +210,12 @@ let state = { priceDocs:{}, bx:null, bxMsg:"", glass:[], colours:[], gForm:blank
 /* ---------- money ---------- */
 function calc(q){
   let taxable=0, tax=0; const rows = (q.items||[]).map(it => {
-    const base = num(it.qty)*num(it.rate); const t = base*(1-num(it.disc)/100); const g = t*gstRate(it.gst)/100;
+    const base = num(it.qty)*num(it.rate); const t = base*(1-num(it.disc)/100); const r = gstRate(it.gst);
+    if(q.gstOn===false || noGst(it.gst)){ const tx = t/(1+r/100); taxable+=tx; tax+=t-tx; return {taxable:tx, tax:t-tx, total:t}; } // old "no GST" quotes: amounts are GST included
+    const g = t*r/100;
     taxable+=t; tax+=g; return {taxable:t, tax:g, total:t+g};
   });
-  const fr = num(q.freight), frTax = fr*gstRate(q.freightGst)/100;
+  const frIn = q.gstOn===false || (num(q.freight) && noGst(q.freightGst)), frR = gstRate(q.freightGst), fr = frIn ? num(q.freight)/(1+frR/100) : num(q.freight), frTax = frIn ? num(q.freight)-fr : fr*frR/100;
   taxable += fr; tax += frTax;
   const raw = taxable+tax, grand = Math.round(raw);
   return {rows, taxable, tax, fr, frTax, round: grand-raw, grand};
@@ -1653,7 +1656,7 @@ function bind(){
 }
 function rerenderKeep(id){ const el=document.getElementById(id); const pos = el && el.selectionStart; const y=window.scrollY; render(); window.scrollTo(0,y); const n=document.getElementById(id); if(n){ n.focus(); try{ if(pos!=null) n.setSelectionRange(pos,pos);}catch(e){} } }
 const sameState = s => !s || s.trim().toLowerCase() === (state.firm.state||"").trim().toLowerCase();
-function openQuote(q){ q.gstOn = true; if(q.client) applyPin(q.client, q); (q.items||[]).forEach(it => { it.gst = gstRate(it.gst); }); q.freightGst = gstRate(q.freightGst); state.edit=q; state.dirty=!q.id; state.confirmDel=false; state.view="edit"; render(); window.scrollTo(0,0); }
+function openQuote(q){ { const all = q.gstOn===false; (q.items||[]).forEach(it => { if(all || noGst(it.gst)) it.rate = Math.round(num(it.rate)/(1+gstRate(it.gst)/100)*100)/100; }); if(num(q.freight) && (all || noGst(q.freightGst))) q.freight = Math.round(num(q.freight)/(1+gstRate(q.freightGst)/100)*100)/100; } q.gstOn = true; if(q.client) applyPin(q.client, q); (q.items||[]).forEach(it => { it.gst = gstRate(it.gst); }); q.freightGst = gstRate(q.freightGst); state.edit=q; state.dirty=!q.id; state.confirmDel=false; state.view="edit"; render(); window.scrollTo(0,0); }
 
 /* ---------- save ---------- */
 async function saveQuote(){
