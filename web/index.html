@@ -161,6 +161,42 @@ const blankP = () => ({name:"", code:"", price:"", unit:"Nos", hsn:"", gst:18, c
 // Pavas 7 Dec 2026: GST is always charged; each item can have its own rate, 18% by default.
 const GST_RATES = [5, 12, 18, 28, 40];
 const gstRate = v => { const n = num(v); return GST_RATES.includes(n) ? n : 18; };
+// Pavas 7 Dec 2026: client PIN code is required; the state and the GST type (CGST+SGST or IGST) follow from it.
+function pinState(pin){
+  const p = String(pin||"").replace(/\D/g,""); if(p.length!==6 || p[0]==="0") return "";
+  const n = +p, two = +p.slice(0,2), three = +p.slice(0,3);
+  if(three===160) return (n<=160054 || n===160101 || n===160102) ? "Chandigarh" : "Punjab";
+  if(two===14 || two===15 || two===16) return "Punjab";
+  if(two===11) return "Delhi";
+  if(two===12 || two===13) return "Haryana";
+  if(two===17) return "Himachal Pradesh";
+  if(three===194) return "Ladakh";
+  if(two===18 || two===19) return "Jammu and Kashmir";
+  if([246,248,249,262,263].includes(three)) return "Uttarakhand";
+  if(two>=20 && two<=28) return "Uttar Pradesh";
+  if(two>=30 && two<=34) return "Rajasthan";
+  if(two>=36 && two<=39) return "Gujarat";
+  if(three===403) return "Goa";
+  if(two>=40 && two<=44) return "Maharashtra";
+  if(two===49) return "Chhattisgarh";
+  if(two>=45 && two<=48) return "Madhya Pradesh";
+  if(two===50) return "Telangana";
+  if(two>=51 && two<=53) return "Andhra Pradesh";
+  if(two>=56 && two<=59) return "Karnataka";
+  if(three===605) return "Puducherry";
+  if(two>=60 && two<=66) return "Tamil Nadu";
+  if(two>=67 && two<=69) return "Kerala";
+  if(three===737) return "Sikkim";
+  if(three===744) return "Andaman and Nicobar Islands";
+  if(two>=70 && two<=74) return "West Bengal";
+  if(two>=75 && two<=77) return "Odisha";
+  if(two===78) return "Assam";
+  if(two===79) return "North East";
+  if(two>=81 && two<=83) return "Jharkhand";
+  if(two===80 || two===84 || two===85) return "Bihar";
+  return "";
+}
+function applyPin(c, q){ const st = pinState(c.pin); if(st){ c.state = st; if(q) q.taxMode = sameState(st) ? "intra" : "inter"; } return st; }
 const gstOpts = v => GST_RATES.map(r => `<option value="${r}" ${gstRate(v)===r?"selected":""}>${r}%</option>`).join("");
 let db = null, downloads = null, user = null, canEditPrices = false;
 const RANGES = [{id:"imported", label:"Imported", brand:"Imported", doc:"blandox/prices"}, {id:"vixor", label:"Vixor", brand:"Vixor", doc:"blandox/vixor"},
@@ -1142,13 +1178,14 @@ function viewEdit(){
     <label class="f">Phone<input id="c-phone" data-c="phone" inputmode="tel" value="${esc(cl.phone)}"></label>
     <label class="f">Email<input id="c-email" data-c="email" type="email" value="${esc(cl.email)}"></label>
     <label class="f">GSTIN<input id="c-gstin" data-c="gstin" value="${esc(cl.gstin)}"></label>
-    <label class="f">State<input id="c-state" data-c="state" value="${esc(cl.state)}"></label>
+    <label class="f">PIN code *<input id="c-pin" data-c="pin" inputmode="numeric" maxlength="6" value="${esc(cl.pin||"")}" placeholder="6-digit PIN"></label>
+    <label class="f">State (from PIN)<input id="c-state" value="${esc(pinState(cl.pin) || "")}" readonly placeholder="Fills from the PIN"></label>
     <label class="f" style="grid-column:1/-1">Address<textarea id="c-address" data-c="address" rows="2">${esc(cl.address)}</textarea></label>
   </div></section>
 
   <section class="panel"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">Items</h2><span class="spacer"></span>
     
-    <label class="row note" for="q-tax">GST type <select id="q-tax" data-q="taxMode" style="width:auto"><option value="intra" ${q.taxMode==="intra"?"selected":""}>CGST + SGST (within ${esc(state.firm.state||"state")})</option><option value="inter" ${q.taxMode==="inter"?"selected":""}>IGST (other state)</option></select></label></div>
+    <span class="row note">GST type: <b>&nbsp;${pinState((q.client||{}).pin) ? (q.taxMode==="intra" ? `CGST + SGST (within ${esc(state.firm.state||"state")})` : `IGST (${esc(pinState(q.client.pin))})`) : "enter the client PIN code"}</b></span></div>
     <div class="items">${q.items.map((it,i)=>itemHtml(it,i,c.rows[i])).join("")}</div>
     <div class="row" style="margin-top:10px"><button class="btn" id="addItem">Add item</button><button class="btn primary" id="addBx" ${anyPrices() && !state.bx ? "" : "disabled"}>Add slim profile system</button>${anyPrices() ? "" : `<span class="note">Slim profile prices not loaded yet</span>`}</div>
     ${state.bx ? bxEditor() : ""}
@@ -1179,6 +1216,7 @@ function viewEdit(){
       <label class="f">Client name<input id="o-name" value="${esc(cl.name)}"></label>
       <label class="f">Mobile (10 digits)<input id="o-phone" inputmode="tel" value="${esc(cl.phone)}"></label>
       <label class="f">City<input id="o-city" value=""></label>
+      <label class="f">PIN code<input id="o-pin" inputmode="numeric" maxlength="6" value="${esc(cl.pin||"")}"></label>
       <label class="f">GSTIN (if any)<input id="o-gstin" value="${esc(cl.gstin)}"></label>
       <label class="f" style="grid-column:1/-1">Address (optional)<textarea id="o-address" rows="2">${esc(cl.address)}</textarea></label>
     </div><div class="row"><button class="btn" id="odooSend">Send to Odoo</button><button class="btn ghost" id="odooCancel">Cancel</button></div></section>` : "") : ""}
@@ -1209,7 +1247,7 @@ function viewClients(){
   return `<div class="row"><h1>Clients</h1></div>
   <p class="note" style="margin:0">Clients are saved automatically when you save a quote. Pick them from the client name box on a new quote.</p>
   <input class="search" id="search" type="search" placeholder="Search clients" value="${esc(state.search)}">
-  <div class="list">${list.length ? list.map(c => `<div class="crow"><div class="qname"><b>${esc(c.name)}</b><span class="qmeta">${esc([c.company,c.phone,c.state].filter(Boolean).join(" · "))} · ${count(c.name)} quote${count(c.name)===1?"":"s"}</span></div>
+  <div class="list">${list.length ? list.map(c => `<div class="crow"><div class="qname"><b>${esc(c.name)}</b><span class="qmeta">${esc([c.company,c.phone,c.pin ? c.pin+" "+(c.state||"") : (c.state ? c.state+" (no PIN)" : "no PIN")].filter(Boolean).join(" · "))} · ${count(c.name)} quote${count(c.name)===1?"":"s"}</span></div>
     <span class="row"><button class="btn" data-quote-for="${esc(c.id)}">New quote</button>${state.confirmClient===c.id?`<button class="btn danger" data-cdel-yes="${esc(c.id)}">Confirm remove</button>`:`<button class="btn ghost danger" data-cdel="${esc(c.id)}">Remove</button>`}</span></div>`).join("") :
     `<div class="empty">${state.clients.length?"No client matches.":"No clients yet. They appear here after you save your first quote."}</div>`}</div>`;
 }
@@ -1458,7 +1496,7 @@ function bind(){
   on("newQ","click", () => openQuote(newQuote()));
   on("exportCsv","click", exportCsv);
   document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => { const q = state.quotes.find(x=>x.id===b.dataset.open); if(q) openQuote(clone(q)); }));
-  document.querySelectorAll("[data-quote-for]").forEach(b => b.addEventListener("click", () => { const c = state.clients.find(x=>x.id===b.dataset.quoteFor); const q = newQuote(); if(c) q.client = {name:c.name,company:c.company||"",phone:c.phone||"",email:c.email||"",address:c.address||"",gstin:c.gstin||"",state:c.state||""}; q.taxMode = sameState(q.client.state)?"intra":"inter"; openQuote(q); }));
+  document.querySelectorAll("[data-quote-for]").forEach(b => b.addEventListener("click", () => { const c = state.clients.find(x=>x.id===b.dataset.quoteFor); const q = newQuote(); if(c) q.client = {name:c.name,company:c.company||"",phone:c.phone||"",email:c.email||"",address:c.address||"",gstin:c.gstin||"",state:c.state||"",pin:c.pin||""}; applyPin(q.client, q); openQuote(q); }));
   document.querySelectorAll("[data-cdel]").forEach(b => b.addEventListener("click", () => { state.confirmClient=b.dataset.cdel; render(); }));
   document.querySelectorAll("[data-cdel-yes]").forEach(b => b.addEventListener("click", async () => { try{ await db.collection("clients").doc(b.dataset.cdelYes).delete(); toast("Client removed"); }catch(e){ toast("Couldn't remove: "+(e.message||e.code)); } state.confirmClient=null; }));
 
@@ -1509,8 +1547,8 @@ function bind(){
   { const sp = document.getElementById("q-sp"); if(sp) sp.addEventListener("change", () => { const st = staffOf(sp.value); q.sp = st ? {id:st.id, name:st.name||"", phone:st.phone||""} : null; mark(); }); }
   document.querySelectorAll("[data-c]").forEach(el => el.addEventListener("input", () => {
     q.client[el.dataset.c] = el.value; mark();
-    if(el.dataset.c==="name"){ const c = state.clients.find(x=>x.name.toLowerCase()===el.value.trim().toLowerCase()); if(c){ Object.assign(q.client,{company:c.company||"",phone:c.phone||"",email:c.email||"",address:c.address||"",gstin:c.gstin||"",state:c.state||""}); q.taxMode = sameState(q.client.state)?"intra":"inter"; rerenderKeep(el.id); toast("Filled from saved client"); } }
-    if(el.dataset.c==="state"){ const m = sameState(el.value)?"intra":"inter"; if(m!==q.taxMode){ q.taxMode=m; rerenderKeep(el.id);} }
+    if(el.dataset.c==="name"){ const c = state.clients.find(x=>x.name.toLowerCase()===el.value.trim().toLowerCase()); if(c){ Object.assign(q.client,{company:c.company||"",phone:c.phone||"",email:c.email||"",address:c.address||"",gstin:c.gstin||"",state:c.state||"",pin:c.pin||""}); applyPin(q.client, q); rerenderKeep(el.id); toast("Filled from saved client"); } }
+    if(el.dataset.c==="pin"){ const d = el.value.replace(/\D/g,"").slice(0,6); if(d!==el.value){ el.value = d; q.client.pin = d; } if(d.length===6){ if(!applyPin(q.client, q)) toast("PIN code not recognised"); rerenderKeep(el.id); } else if(q.client.state){ q.client.state = ""; rerenderKeep(el.id); } }
   }));
   document.querySelectorAll(".item [data-k]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => {
     const i = +el.closest(".item").dataset.i, k = el.dataset.k; q.items[i][k] = el.value; mark();
@@ -1575,8 +1613,8 @@ function bind(){
   on("odooCancel","click", () => { state.odooForm=false; render(); });
   on("odooSend","click", async () => {
     const v = id => ($("#"+id) ? $("#"+id).value.trim() : "");
-    const client = {name:v("o-name"), phone:v("o-phone"), city:v("o-city"), gstin:v("o-gstin").toUpperCase(), address:v("o-address"), state:(q.client||{}).state||""};
-    if(!client.name || client.phone.replace(/\D/g,"").slice(-10).length!==10 || !client.city){ toast("Name, 10-digit mobile and city are needed"); return; }
+    const client = {name:v("o-name"), phone:v("o-phone"), city:v("o-city"), gstin:v("o-gstin").toUpperCase(), address:v("o-address"), pin:v("o-pin").replace(/\D/g,""), state:pinState(v("o-pin"))||(q.client||{}).state||""};
+    if(!client.name || client.phone.replace(/\D/g,"").slice(-10).length!==10 || !client.city || !pinState(client.pin)){ toast("Name, 10-digit mobile, city and PIN code are needed"); return; }
     const b=$("#odooSend"); if(b){ b.disabled=true; b.textContent="Sending..."; }
     try{
       const r = await api("toOdoo", {id:q.id, client});
@@ -1615,12 +1653,14 @@ function bind(){
 }
 function rerenderKeep(id){ const el=document.getElementById(id); const pos = el && el.selectionStart; const y=window.scrollY; render(); window.scrollTo(0,y); const n=document.getElementById(id); if(n){ n.focus(); try{ if(pos!=null) n.setSelectionRange(pos,pos);}catch(e){} } }
 const sameState = s => !s || s.trim().toLowerCase() === (state.firm.state||"").trim().toLowerCase();
-function openQuote(q){ q.gstOn = true; (q.items||[]).forEach(it => { it.gst = gstRate(it.gst); }); q.freightGst = gstRate(q.freightGst); state.edit=q; state.dirty=!q.id; state.confirmDel=false; state.view="edit"; render(); window.scrollTo(0,0); }
+function openQuote(q){ q.gstOn = true; if(q.client) applyPin(q.client, q); (q.items||[]).forEach(it => { it.gst = gstRate(it.gst); }); q.freightGst = gstRate(q.freightGst); state.edit=q; state.dirty=!q.id; state.confirmDel=false; state.view="edit"; render(); window.scrollTo(0,0); }
 
 /* ---------- save ---------- */
 async function saveQuote(){
   const q = state.edit; if(!db) return false;
   if(!q.client.name.trim()){ toast("Add the client name before saving"); $("#c-name")?.focus(); return false; }
+  if(!pinState(q.client.pin)){ toast("Enter the client's 6-digit PIN code"); $("#c-pin")?.focus(); return false; }
+  applyPin(q.client, q);
   if(state.quotes.some(x => x.number===q.number && x.id!==q.id)){ toast(`Quote no. ${q.number} is already used`); $("#q-number")?.focus(); return false; }
   const body = clone(q); delete body.id;
   body.items = body.items.filter(it => it.name.trim() || num(it.rate)).map(it => ({...it, qty:num(it.qty), rate:num(it.rate), disc:num(it.disc), gst:gstRate(it.gst)}));
@@ -1631,8 +1671,8 @@ async function saveQuote(){
     await ref.set(body); q.id = ref.id;
     const c = body.client, cid = slug(c.name);
     const existing = state.clients.find(x=>x.id===cid);
-    const cbody = {name:c.name.trim(),company:c.company,phone:c.phone,email:c.email,address:c.address,gstin:c.gstin,state:c.state};
-    if(!existing || ["company","phone","email","address","gstin","state"].some(k => (existing[k]||"")!==(cbody[k]||""))) await db.collection("clients").doc(cid).set(cbody);
+    const cbody = {name:c.name.trim(),company:c.company,phone:c.phone,email:c.email,address:c.address,gstin:c.gstin,state:c.state,pin:c.pin};
+    if(!existing || ["company","phone","email","address","gstin","state","pin"].some(k => (existing[k]||"")!==(cbody[k]||""))) await db.collection("clients").doc(cid).set(cbody);
     state.dirty=false; render(); toast(`${q.number} saved`); return true;
   }catch(e){ toast("Couldn't save: "+(e.message||e.code)); return false; }
 }
