@@ -389,6 +389,8 @@ try:
                     raise UserError('Photo did not reach the office. Please save again.')
                 if mode == 'cheque' and not (P.get('chq_no') or '').strip():
                     raise UserError('Enter the cheque number.')
+                if mode == 'cheque' and len((P.get('chq_date') or '').strip()) < 10:
+                    raise UserError('Enter the cheque date (the date written on the cheque).')
             else:
                 shot, n3 = chunks_take(P.get('sh_t'))
                 if not shot or n3 != int(P.get('sh_n') or -1):

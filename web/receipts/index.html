@@ -273,7 +273,7 @@ function amountStep(msg) {
     '<label>Amount received (₹)</label><input id="amt" type="number" inputmode="decimal" min="1" step="0.01" value="' + esc(S.amount) + '" placeholder="0">' +
     '<div id="words" class="muted" style="margin-top:4px"></div>' +
     '<label>Mode</label><div class="row modes"><button data-m="cash">Cash</button><button data-m="cheque">Cheque</button><button data-m="upi">UPI</button></div>' +
-    '<div id="chq" class="hidden"><label>Cheque no.</label><input id="cno" inputmode="numeric" maxlength="12"><label>Bank</label><input id="cbank" maxlength="40" placeholder="e.g. HDFC, SBI"><label>Cheque date</label><input id="cdate" type="date"></div>' +
+    '<div id="chq" class="hidden"><label>Cheque no.</label><input id="cno" inputmode="numeric" maxlength="12"><label>Bank</label><input id="cbank" maxlength="40" placeholder="e.g. HDFC, SBI"><label>Cheque date / चेक की तारीख (PDC: date written on the cheque)</label><input id="cdate" type="date"></div>' +
     '<div id="upi" class="hidden"><label>Payment screenshot from the client (required)</label><input id="shot" type="file" accept="image/*"><div id="shotprev"></div><label>UPI ref / UTR (optional)</label><input id="utr" maxlength="30"></div>' +
     '<label>Note (optional)</label><input id="note" maxlength="200">' +
     '<div style="height:14px"></div><button class="pri" id="next">Next</button></div><button class="ghost" id="back">Back</button>';
@@ -291,6 +291,7 @@ function amountStep(msg) {
     S.amount = $('#amt').value;
     S.extra = { chq_no: ($('#cno') || {}).value || '', chq_bank: ($('#cbank') || {}).value || '', chq_date: ($('#cdate') || {}).value || '', utr: ($('#utr') || {}).value || '', note: $('#note').value || '' };
     if (S.mode === 'cheque' && !S.extra.chq_no.trim()) return amountStep('Enter the cheque number.');
+    if (S.mode === 'cheque' && !S.extra.chq_date) return amountStep('Enter the cheque date (the date written on the cheque).');
     if (S.mode === 'upi') { if (!S.shot) return amountStep('Attach the client\'s payment screenshot.'); return save(); }
     signStep();
   };
