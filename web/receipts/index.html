@@ -193,8 +193,10 @@ async function home() {
     if (!j.receipts.length) h += '<p class="muted">No receipts yet.</p>';
     h += '<div class="list">' + j.receipts.map(r => '<div class="it"><div><div class="n">' + esc(r.client) + '</div><div class="muted">' + esc(r.no) + ' · ' + esc(r.when) + '</div>' +
       '<span class="pill ' + (r.state === 'with_collector' ? 'warn' : (r.state === 'received' || r.state === 'done' ? 'ok' : '')) + '">' + esc(r.state_txt) + '</span></div>' +
-      '<div class="bal"><b>' + esc(r.amount_txt) + '</b><div class="muted">' + esc(r.mode) + '</div></div></div>').join('') + '</div>';
+      '<div class="bal"><b>' + esc(r.amount_txt) + '</b><div class="muted">' + esc(r.mode) + '</div>' +
+      (r.cancel_left ? '<button class="ghost" data-cx="' + r.id + '" style="margin-top:4px;padding:4px 8px;font-size:12px;color:#b42318">Cancel</button>' : '') + '</div></div>').join('') + '</div>';
     $('#mine').innerHTML = h;
+    $('#mine').querySelectorAll('[data-cx]').forEach(b => b.onclick = () => { const r = j.receipts.find(x => String(x.id) === b.dataset.cx); if (r) done(r); });
   } catch (e) { $('#mine').innerHTML = errBox(e.message) + '<button class="ghost" id="re">Try again</button>'; $('#re').onclick = home; }
 }
 
@@ -380,9 +382,40 @@ function done(r) {
   app.innerHTML = '<div class="card" style="text-align:center"><div style="font-size:44px">✓</div><h2>Receipt saved</h2><div class="big">' + esc(r.amount_txt) + '</div>' +
     '<div class="muted">' + esc(r.mode) + ' · ' + esc(r.client) + '</div><div style="margin:10px 0"><span class="pill">' + esc(r.no) + '</span></div>' +
     '<p class="muted">WhatsApp to client: ' + esc(r.wa || '-') + '</p>' + (r.state === 'with_collector' ? '<p><b>Give this ' + esc(r.mode.toLowerCase()) + ' to the office today.</b></p>' : '') +
+    cancelBox(r) +
     '<button class="pri" id="home">' + (S.fromVisit ? 'Back to my day' : 'Done') + '</button></div>';
   const back = S.fromVisit ? dayHome : home; S.fromVisit = false; setBack(back);
   $('#home').onclick = back;
+  cancelWire(r, back);
+}
+
+/* ---------- cancel within 2 minutes (Lakshay 8 Dec): only for a receipt made twice by mistake; after that only Lakshay ---------- */
+function cancelBox(r) {
+  if (!r.cancel_left) return '';
+  return '<div id="cx" style="margin:10px 0"><button class="ghost" id="cxb" style="color:#b42318;border-color:#f1b5ae">Cancel this receipt (made twice by mistake)</button>' +
+    '<div class="muted" id="cxt" style="font-size:12px;margin-top:4px"></div></div>';
+}
+function cancelWire(r, back) {
+  const b = $('#cxb'); if (!b) return;
+  const end = Date.now() + r.cancel_left * 1000;
+  const tick = () => {
+    const left = Math.round((end - Date.now()) / 1000), t = $('#cxt');
+    if (!t) return;
+    if (left <= 0) { const x = $('#cx'); if (x) x.innerHTML = '<div class="muted" style="font-size:12px">2 minutes are over. To cancel now, call the office (only Lakshay can cancel).</div>'; return; }
+    t.textContent = 'You can cancel for ' + left + ' more seconds. रसीद 2 मिनट के अंदर ही कैंसल हो सकती है।';
+    setTimeout(tick, 1000);
+  };
+  tick();
+  b.onclick = async () => {
+    if (!confirm('Cancel receipt ' + r.no + ' of ' + r.amount_txt + '?\nThe client will get a WhatsApp that it is cancelled.')) return;
+    b.disabled = true; b.textContent = 'Cancelling…';
+    try {
+      await api('cancel', { id: r.id }, 2);
+      app.innerHTML = '<div class="card" style="text-align:center"><div style="font-size:40px">✕</div><h2>Receipt cancelled</h2><div class="muted">' + esc(r.no) + ' · ' + esc(r.amount_txt) + ' · ' + esc(r.client) + '</div>' +
+        '<p class="muted">The client and the office got a WhatsApp.</p><button class="pri" id="home">Done</button></div>';
+      $('#home').onclick = back;
+    } catch (e) { b.disabled = false; b.textContent = 'Cancel this receipt (made twice by mistake)'; alert(e.message); }
+  };
 }
 
 

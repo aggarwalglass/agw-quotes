@@ -6,6 +6,8 @@
 # Lakshay, Kalra, Vidhi (ICP agw.fr.alert_partner_ids). Cash/cheque stay "With collector" until accounts click "Received in office".
 # 3 Dec 2026: also the Ledger (own parties only: balances, ageing, statement by date, PDF, WhatsApp share, mobile edit),
 # so Sunil and Sandeep no longer need Odoo users (their users are archived; the user records stay for links).
+# 8 Dec 2026: op cancel (own receipt, within 2 minutes; after that only Lakshay in Odoo). Cash: the collection-day entry is made by
+# automation 268 on every new receipt (client credited that day, money in "Cash with <collector>").
 # GET only (Odoo refuses outside POST); signature / photo / screenshot come in pieces (op chunk).
 P = request.params
 op = (P.get('op') or '').strip()
@@ -103,7 +105,14 @@ def ser_rec(r):
     return {'id': r.id, 'no': r.x_name or '', 'client': r.x_partner_id.name or '', 'city': r.x_partner_id.city or '',
             'amount': round(r.x_amount or 0, 2), 'amount_txt': inr(r.x_amount), 'mode': MODES.get(r.x_mode, ''),
             'state': r.x_state or '', 'state_txt': dict(STATES).get(r.x_state, ''), 'when': ist(r.x_signed_at or r.create_date),
-            'wa': r.x_wa_client or '', 'cheque': r.x_cheque_no or '', 'utr': r.x_utr or ''}
+            'wa': r.x_wa_client or '', 'cheque': r.x_cheque_no or '', 'utr': r.x_utr or '', 'cancel_left': cancel_left(r)}
+
+
+def cancel_left(r):
+    # 8 Dec 2026: the collector can cancel his own receipt only within 2 minutes (made twice by mistake); after that only Lakshay.
+    if r.x_state not in ('with_collector', 'bank') or r.x_stline_id or not r.x_device_id or not r.create_date:
+        return 0
+    return max(0, int(120 - (now - r.create_date).total_seconds()))
 
 
 STATES = [('with_collector', 'With you - give to office today'), ('received', 'Received in office'), ('bank', 'Waiting for bank match'),
@@ -323,6 +332,23 @@ try:
         held = REC.search([('x_collector_id', '=', dv.x_user_id.id), ('x_state', '=', 'with_collector')])
         out = {'ok': True, 'receipts': [ser_rec(r) for r in rs], 'holding': inr(sum(held.mapped('x_amount'))),
                'holding_n': len(held), 'me': dv.x_user_id.name}
+
+    elif op == 'cancel':
+        # 8 Dec 2026: collector cancels a receipt made twice by mistake, within 2 minutes of saving it.
+        dv = need_device()
+        r = REC.search([('id', '=', int(P.get('id') or 0)), ('x_collector_id', '=', dv.x_user_id.id)], limit=1)
+        if not r:
+            raise UserError('Receipt not found.')
+        if r.x_state != 'cancelled':
+            if cancel_left(r) <= 0:
+                raise UserError('More than 2 minutes have passed. Only Lakshay can cancel this receipt now - call the office.')
+            ca = SU['ir.actions.server'].browse(int(ICP.get_param('agw.fr.cancel_action_id') or 0)).exists()
+            if not ca:
+                raise UserError('Cancel is not set up. Call the office.')
+            ca.with_context(active_model='x_agw_fr_receipt', active_ids=[r.id], active_id=r.id,
+                            agw_cancel_reason='it was made twice by mistake',
+                            agw_cancel_by='%s (on the app, within 2 minutes)' % dv.x_user_id.name).run()
+        out = {'ok': True, 'receipt': ser_rec(r)}
 
     elif op == 'chunk':
         need_device()
