@@ -239,7 +239,8 @@ function words(n){
 }
 function nextNumber(){
   const p = state.firm.prefix || "";
-  let max = 0; state.quotes.forEach(q => { if((q.number||"").startsWith(p)){ const m = q.number.slice(p.length).match(/(\d+)/); if(m) max = Math.max(max, parseInt(m[1],10)); }});
+  // Pavas 8 Dec 2026: numbers are never reused, even after a quote is deleted (counters/qno keeps the highest number given)
+  let max = num(state.lastNo); state.quotes.forEach(q => { if((q.number||"").startsWith(p)){ const m = q.number.slice(p.length).match(/(\d+)/); if(m) max = Math.max(max, parseInt(m[1],10)); }});
   return p + String(max+1).padStart(3,"0");
 }
 const blankItem = () => ({name:"", desc:"", hsn:"", qty:1, unit:"Nos", rate:0, disc:0, gst:18});
@@ -1719,8 +1720,11 @@ async function saveQuote(){
   body.freight = num(body.freight); body.freightGst = gstRate(body.freightGst); body.gstOn = true;
   body.grandTotal = calc(body).grand; body.updatedAt = new Date().toISOString(); if(!q.id) body.createdAt = body.updatedAt; if(!body.createdBy && gate.me) body.createdBy = {id:gate.me.id, name:gate.me.name};
   try{
+    if(!q.id && state.quotes.some(x => x.number === body.number)){ body.number = nextNumber(); q.number = body.number; }
     const ref = q.id ? db.collection("quotes").doc(q.id) : db.collection("quotes").doc();
     await ref.set(body); q.id = ref.id;
+    { const p = state.firm.prefix || "", m = (body.number||"").startsWith(p) ? body.number.slice(p.length).match(/(\d+)/) : null;
+      if(m && parseInt(m[1],10) > num(state.lastNo)){ state.lastNo = parseInt(m[1],10); try{ await db.doc("counters/qno").set({last: state.lastNo}); }catch(e){} } }
     const c = body.client, cid = slug(c.name);
     const existing = state.clients.find(x=>x.id===cid);
     const cbody = {name:c.name.trim(),company:c.company,phone:c.phone,email:c.email,address:c.address,gstin:c.gstin,state:c.state,pin:c.pin};
@@ -2237,6 +2241,7 @@ render();
 })();
 function startData(){
   const slowT = setTimeout(() => { if(!state.loaded){ state.slow=true; render(); } }, 10000);
+  db.doc("counters/qno").onSnapshot(s => { if(s.exists) state.lastNo = Math.max(num(state.lastNo), num(s.data().last)); }, () => {});
   db.doc("settings/firm").onSnapshot(s => { if(s.exists){ state.firm = {...DEFAULT_FIRM, ...s.data()}; if(state.view!=="edit" && state.view!=="firm") render(); } }, () => {});
   db.collection("glass").orderBy("name").onSnapshot(s => { state.glass = s.docs.map(d => ({id:d.id, ...d.data()})); if(state.view==="options") render(); }, () => {});
   db.collection("colours").orderBy("name").onSnapshot(s => { state.colours = s.docs.map(d => ({id:d.id, ...d.data()})); if(state.view==="options") render(); }, () => {});
