@@ -2120,7 +2120,7 @@ function pxQuote(doc, q, f, c){
   cols.push({h:"Qty", w:15, a:"center", v:it=>`${num(it.qty)} ${it.unit||""}`});
   cols.push({h:"Rate", w:23, a:"right", v:it=>"Rs "+inr(num(it.rate),0)});
   if(anyDisc) cols.push({h:"Disc", w:11, a:"right", v:it=>num(it.disc)?num(it.disc)+"%":"-"});
-  if(!c.incl) cols.push({h:"Taxable", w:23, a:"right", v:(it,r)=>"Rs "+inr(r.taxable,0)}); cols.push({h:"GST", w:11, a:"right", v:it=>num(it.gst)+"%"});
+  if(!c.incl){ cols.push({h:"Taxable", w:23, a:"right", v:(it,r)=>"Rs "+inr(r.taxable,0)}); cols.push({h:"GST", w:11, a:"right", v:it=>num(it.gst)+"%"}); }
   cols.push({h:"Amount", w:25, a:"right", v:(it,r)=>"Rs "+inr(gOn ? r.total : r.taxable, 0)});
   const body = q.items.map((it,i) => cols.map(cc => cc.v(it, c.rows[i], i)));
   const nameOf = q.items.map(it => { const s = it.slim||it.blandox; return (s && s.room ? s.room+" - " : "") + (it.name||""); });
@@ -2239,7 +2239,7 @@ async function makePdf(){
   cols.push({h:"Qty", w:16, a:"right", v:it=>`${num(it.qty)} ${it.unit||""}`});
   cols.push({h:"Rate", w:20, a:"right", v:it=>inr(num(it.rate))});
   if(anyDisc) cols.push({h:"Disc", w:11, a:"right", v:it=>num(it.disc)?num(it.disc)+"%":"-"});
-  if(!c.incl) cols.push({h:"Taxable", w:21, a:"right", v:(it,r)=>inr(r.taxable)}); cols.push({h:"GST", w:11, a:"right", v:it=>num(it.gst)+"%"});
+  if(!c.incl){ cols.push({h:"Taxable", w:21, a:"right", v:(it,r)=>inr(r.taxable)}); cols.push({h:"GST", w:11, a:"right", v:it=>num(it.gst)+"%"}); }
   cols.push({h:"Amount", w:23, a:"right", v:(it,r)=>inr(gOn ? r.total : r.taxable)});
   const body = q.items.map((it,i) => cols.map(cl => cl.v(it, c.rows[i], i)));
   [...(c.fr ? [{name:"Freight / transport", taxable:c.fr, tax:c.frTax, gst:num(q.freightGst)}] : []), ...c.chs].forEach(x => body.push(cols.map(cl => cl.desc ? x.name : cl.h==="Rate" ? inr(c.incl ? x.taxable+x.tax : x.taxable) : cl.h==="Taxable" ? inr(x.taxable) : cl.h==="GST" ? x.gst+"%" : cl.h==="Amount" ? inr(x.taxable+x.tax) : "")));
