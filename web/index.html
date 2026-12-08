@@ -1670,7 +1670,14 @@ function bind(){
     if(!client.name || client.phone.replace(/\D/g,"").slice(-10).length!==10 || !client.city || !pinState(client.pin)){ toast("Name, 10-digit mobile, city and PIN code are needed"); return; }
     const b=$("#odooSend"); if(b){ b.disabled=true; b.textContent="Sending..."; }
     try{
-      const r = await api("toOdoo", {id:q.id, client});
+      let r = await api("toOdoo", {id:q.id, client});
+      if(r.error && /is already in Odoo as/i.test(r.error)){
+        // Pavas 8 Dec 2026: the number is taken in Odoo by another client's order -> next free number, save, send again
+        const was = q.number; q.number = nextNumber(); q.odoo = null; state.dirty = true;
+        if(await saveQuote() === false) throw new Error(r.error);
+        toast(`Quote no. ${was} was already used in Odoo - sent as ${q.number}`);
+        r = await api("toOdoo", {id:q.id, client});
+      }
       if(r.error) throw new Error(r.error);
       q.odoo = {name:r.odoo, partner:r.partner||client.name, at:new Date().toLocaleString("en-IN"), by:(gate.me&&gate.me.name)||""};
       const inList = state.quotes.find(x=>x.id===q.id); if(inList) inList.odoo = q.odoo;
@@ -1706,7 +1713,14 @@ function bind(){
 }
 function rerenderKeep(id){ const el=document.getElementById(id); const pos = el && el.selectionStart; const y=window.scrollY; render(); window.scrollTo(0,y); const n=document.getElementById(id); if(n){ n.focus(); try{ if(pos!=null) n.setSelectionRange(pos,pos);}catch(e){} } }
 const sameState = s => !s || s.trim().toLowerCase() === (state.firm.state||"").trim().toLowerCase();
-function openQuote(q){ { const all = q.gstOn===false; (q.items||[]).forEach(it => { if(all || noGst(it.gst)){ it.incl = num(it.rate); it.rate = Math.round(it.incl/(1+gstRate(it.gst)/100)*100)/100; } }); if(num(q.freight) && (all || noGst(q.freightGst))){ q.freightIncl = num(q.freight); q.freight = Math.round(q.freightIncl/(1+gstRate(q.freightGst)/100)*100)/100; } } q.gstOn = true; if(q.client) applyPin(q.client, q); (q.items||[]).forEach(it => { it.gst = gstRate(it.gst); }); q.freightGst = gstRate(q.freightGst); state.edit=q; state.dirty=!q.id; state.confirmDel=false; state.view="edit"; render(); window.scrollTo(0,0); }
+function wrongOdooLink(q){ // Pavas 8 Dec 2026: a quote linked to an Odoo order of a clearly different client (old number clash)
+  if(!q.odoo || !q.odoo.partner || !q.client || !q.client.name) return false;
+  const words = t => String(t).toUpperCase().replace(/[^A-Z ]/g," ").split(/\s+/).filter(w => w.length > 2 && !["MR","MRS","MS","DR","SMT","SHRI","THE","AND","SON","LTD"].includes(w));
+  const a = words(q.client.name), b = words(q.odoo.partner);
+  return a.length > 0 && b.length > 0 && !a.some(w => b.includes(w));
+}
+function openQuote(q){ let relink = false; if(wrongOdooLink(q)){ const was = q.odoo.name; q.odoo = null; relink = true; setTimeout(() => toast(`This quote was wrongly shown as ${was} (another client's order). Save it, then send it to Odoo again.`), 400); }
+ { const all = q.gstOn===false; (q.items||[]).forEach(it => { if(all || noGst(it.gst)){ it.incl = num(it.rate); it.rate = Math.round(it.incl/(1+gstRate(it.gst)/100)*100)/100; } }); if(num(q.freight) && (all || noGst(q.freightGst))){ q.freightIncl = num(q.freight); q.freight = Math.round(q.freightIncl/(1+gstRate(q.freightGst)/100)*100)/100; } } q.gstOn = true; if(q.client) applyPin(q.client, q); (q.items||[]).forEach(it => { it.gst = gstRate(it.gst); }); q.freightGst = gstRate(q.freightGst); state.edit=q; state.dirty=!q.id || relink; state.confirmDel=false; state.view="edit"; render(); window.scrollTo(0,0); }
 
 /* ---------- save ---------- */
 async function saveQuote(){
@@ -1714,7 +1728,7 @@ async function saveQuote(){
   if(!q.client.name.trim()){ toast("Add the client name before saving"); $("#c-name")?.focus(); return false; }
   if(!pinState(q.client.pin)){ toast("Enter the client's 6-digit PIN code"); $("#c-pin")?.focus(); return false; }
   applyPin(q.client, q);
-  if(state.quotes.some(x => x.number===q.number && x.id!==q.id)){ toast(`Quote no. ${q.number} is already used`); $("#q-number")?.focus(); return false; }
+  if(!q.number || state.quotes.some(x => x.number===q.number && x.id!==q.id)){ const was = q.number; q.number = nextNumber(); if(was) toast(`Quote no. ${was} was taken - saved as ${q.number}`); }
   const body = clone(q); delete body.id;
   body.items = body.items.filter(it => it.name.trim() || num(it.rate)).map(it => ({...it, qty:num(it.qty), rate:num(it.rate), disc:num(it.disc), gst:gstRate(it.gst)}));
   body.freight = num(body.freight); body.freightGst = gstRate(body.freightGst); body.gstOn = true;
