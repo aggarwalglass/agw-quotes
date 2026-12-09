@@ -34,6 +34,7 @@ except Exception:
 USERS = [int(k) for k in TEAMMAP if str(k).isdigit()]
 CRM_PUSH = (ICP.get_param('agw.sv.crm_push') or '0') == '1'
 RATE = float(ICP.get_param('agw.sv.bike_rate') or 3)
+APPROVERS = [int(x) for x in (ICP.get_param('agw.sv.approver_user_ids') or '8').split(',') if x.strip().isdigit()]
 
 
 def team_of(u):
@@ -145,42 +146,46 @@ def ser_day(d):
             'flags': d.x_flags or '', 'visits': [ser_visit(v) for v in vs]}
 
 
-def user_by_mobile(mobile):
-    for uid in USERS:
-        usr = SU['res.users'].with_context(active_test=False).browse(uid)
-        if not usr.exists():
-            continue
-        pr = usr.partner_id
-        digits = ''
-        for fld in ('phone', 'mobile'):
-            try:
-                digits += ''.join([c for c in (getattr(pr, fld) or '') if c.isdigit()])
-            except Exception:
-                pass
-        if mobile and mobile in digits:
-            return usr
-    return None
-
-
 try:
     if op == 'hello':
         out = {'ok': True, 'app': 'AGW Service & Sales'}
 
     elif op == 'register':
         tok = (P.get('d') or '').strip()
-        mobile = ''.join([c for c in (P.get('mobile') or '') if c.isdigit()])[-10:]
-        label = (P.get('label') or 'Phone')[:60]
-        if len(tok) < 30 or len(mobile) != 10:
+        if len(tok) < 30:
+            raise UserError('Restart the app and try again.')
+        mob = ''.join([c for c in (P.get('mobile') or '') if c.isdigit()])[-10:]
+        if len(mob) != 10:
             raise UserError('Enter your 10-digit mobile number. अपना 10 अंकों का मोबाइल नंबर लिखें।')
         dv = DEV.search([('x_token', '=', tok)], limit=1)
-        if not dv:
-            u = user_by_mobile(mobile)
-            dv = DEV.create({'x_name': label + ' · ' + mobile, 'x_token': tok, 'x_status': 'requested',
-                             'x_ua': (P.get('ua') or '')[:200], 'x_requested_at': now,
-                             'x_user_id': u.id if u else False})
-            dv.message_post(body='New Service/Sales app phone: %s (mobile %s)%s. Approve and set the user.' % (
-                label, mobile, ' — matched ' + u.name if u else ''), subtype_xmlid='mail.mt_note')
-        out = {'ok': True, 'status': dv.x_status, 'name': dv.x_user_id.name if dv.x_user_id else ''}
+        if dv:
+            out = {'ok': True, 'status': dv.x_status, 'name': dv.x_user_id.name or ''}
+        else:
+            user = None
+            for uid in USERS:
+                usr = SU['res.users'].with_context(active_test=False).browse(uid)
+                if not usr.exists():
+                    continue
+                pr = usr.partner_id
+                phs = ''.join([c for c in (pr.phone or '') if c.isdigit()])[-10:]
+                was = ''.join([c for c in (pr.x_wa_mobile or '') if c.isdigit()])[-10:]
+                if mob in (phs, was):
+                    user = usr
+                    break
+            if not user:
+                raise UserError('This mobile number is not allowed in the field app. Ask the office. यह नंबर ऐप में नहीं है, ऑफिस से कहें।')
+            ua = (request.httprequest.headers.get('User-Agent') or '')[:200]
+            label = (P.get('label') or '').strip()[:60] or ('Android phone' if 'Android' in ua else 'Phone')
+            dv = DEV.create({'x_name': label, 'x_user_id': user.id, 'x_status': 'requested', 'x_token': tok, 'x_ua': ua, 'x_requested_at': now})
+            mid = SU['ir.model'].search([('model', '=', 'x_agw_fr_device')], limit=1).id
+            team = team_of(user)
+            for uid in APPROVERS:
+                SU['mail.activity'].create({'res_model_id': mid, 'res_id': dv.id, 'user_id': uid,
+                                            'activity_type_id': SU.ref('mail.mail_activity_data_todo').id,
+                                            'summary': 'Approve field app device',
+                                            'note': 'Field app (%s): %s wants to use the service/sales app on %s.' % (team, user.name, label),
+                                            'date_deadline': today})
+            out = {'ok': True, 'status': 'requested', 'name': user.name}
 
     elif op == 'status':
         tok = (P.get('d') or '').strip()

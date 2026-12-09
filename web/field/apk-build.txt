@@ -1,0 +1,2 @@
+AGW Field APK build trigger. Edit this file (bump the number/date) to build a new APK.
+build 1 — 2026-12-09 — first Service + Sales field app APK (camera + background-route GPS).
