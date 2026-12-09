@@ -229,7 +229,9 @@ try:
             if len(qd) >= 4:
                 dom = base + ['|', ('phone', 'ilike', qd[-10:]), ('phone_sanitized', 'ilike', qd[-10:])]
             else:
-                dom = base + ['|', ('name', 'ilike', q), ('city', 'ilike', q)]
+                dom = list(base)
+                for w in q.split()[:5]:
+                    dom += ['|', ('name', 'ilike', w), ('city', 'ilike', w)]
         else:
             dom = base
         ps = SU['res.partner'].search(dom, order='name asc', limit=50)
