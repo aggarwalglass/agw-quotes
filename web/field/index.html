@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<title>AGW Field</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root { --gold:#b8862f; --ink:#141414; --mut:#6b6b6b; --line:#e4e0d8; --bg:#f7f5f1; --ok:#1d7a3a; --bad:#b3261e; --svc:#1d6fa5; --sal:#8a5a16; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+header { background:#111; color:#fff; padding:10px 14px; display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:5; }
+header img { height:30px; background:#fff; border-radius:6px; padding:2px 6px; }
+header .t { font-weight:600; flex:1; }
+header .who { font-size:13px; color:#d9c39a; text-align:right; }
+header .who .tm { display:block; font-size:11px; color:#9fb6c7; }
+header .hb { width:auto; background:none; color:#fff; font-size:24px; padding:0 6px 0 0; line-height:1; border:0; }
+main { padding:14px; max-width:560px; margin:0 auto; }
+.card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+h2 { font-size:18px; margin:4px 0 10px; }
+label { display:block; font-size:13px; color:var(--mut); margin:10px 0 4px; }
+input, textarea { width:100%; font-size:18px; padding:12px; border:1px solid #cfc9bd; border-radius:10px; background:#fff; color:var(--ink); }
+input:focus, textarea:focus { outline:2px solid var(--gold); border-color:var(--gold); }
+textarea { min-height:70px; resize:vertical; }
+button { font:inherit; border:0; border-radius:12px; padding:14px; width:100%; font-weight:600; font-size:17px; cursor:pointer; }
+.pri { background:var(--ink); color:#fff; } .pri:disabled { background:#9c9c9c; }
+.gold { background:var(--gold); color:#fff; }
+.ghost { background:#fff; color:var(--ink); border:1px solid #cfc9bd; }
+.row { display:flex; gap:8px; } .row > * { flex:1; min-width:0; }
+.muted { color:var(--mut); font-size:14px; }
+.big { font-size:26px; font-weight:700; }
+.list .it { display:flex; justify-content:space-between; gap:10px; padding:12px 4px; border-bottom:1px solid var(--line); }
+.list .it:last-child { border-bottom:0; } .list .it .n { font-weight:600; }
+.pill { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; background:#f1ece1; color:#6b5323; }
+.pill.ok { background:#e5f3e9; color:var(--ok); } .pill.warn { background:#fdecea; color:var(--bad); }
+.err { background:#fdecea; color:var(--bad); padding:10px 12px; border-radius:10px; margin:10px 0; font-size:15px; }
+.okbox { background:#e5f3e9; color:var(--ok); padding:12px; border-radius:10px; }
+.cl { padding:12px 6px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:8px; }
+.cl:active { background:#f3efe6; }
+.bal { text-align:right; font-size:14px; white-space:nowrap; }
+.hidden { display:none !important; }
+.spin { display:inline-block; width:18px; height:18px; border:3px solid #ddd; border-top-color:var(--gold); border-radius:50%; animation:s 1s linear infinite; vertical-align:middle; margin-right:8px; }
+@keyframes s { to { transform:rotate(360deg); } }
+.seg { display:flex; gap:6px; margin:8px 0; flex-wrap:wrap; }
+.seg button { padding:8px 10px; font-size:14px; background:#fff; border:1px solid #cfc9bd; color:var(--ink); border-radius:20px; width:auto; flex:1 1 40%; }
+.seg button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+.outs { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.outs button { background:#fff; border:2px solid #cfc9bd; color:var(--ink); font-size:15px; padding:14px 6px; line-height:1.25; }
+.outs button.on { border-color:var(--ink); background:var(--ink); color:#fff; }
+.fdcam { display:block; text-align:center; border:2px dashed #b9b2a3; border-radius:12px; padding:14px; color:var(--ink); font-size:16px; background:#fff; margin:0; }
+.sum2 { display:grid; grid-template-columns:1fr 1fr; gap:4px 12px; font-size:14px; }
+.sum2 .v { text-align:right; }
+.badge { display:inline-block; font-size:12px; font-weight:700; padding:2px 10px; border-radius:20px; color:#fff; }
+.badge.service { background:var(--svc); } .badge.sales { background:var(--sal); }
+</style>
+</head>
+<body>
+<header><button id="hb" class="hb hidden" aria-label="Back">←</button><img src="logo.png" alt=""><div class="t" id="ttl">AGW Field</div><div class="who" id="who"></div></header>
+<main id="app"><div class="card"><span class="spin"></span>Loading…</div></main>
+<script>
+"use strict";
+const API = 'https://aggarwal-glass.sh-spectre.com/website/action/agw-sv-api';
+const $ = (s, el) => (el || document).querySelector(s);
+const app = $('#app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, b => (b % 36).toString(36)).join(''); };
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+let TOKEN = store.get('agw_sv_token');
+if (!TOKEN) { TOKEN = rnd(40); store.set('agw_sv_token', TOKEN); }
+const inr = x => { const v = Math.round((+x || 0) * 100) / 100; const [i, p] = v.toFixed(2).split('.'); let h = i.slice(0, -3), t = i.slice(-3); h = h.replace(/\B(?=(\d{2})+(?!\d))/g, ','); return '₹' + (h ? h + ',' : '') + t + (p !== '00' ? '.' + p : ''); };
+const S = { me: '', team: '' };
+const FD = { st: null, veh: '', reading: '', pic: '', visit: null };
+
+async function api(op, params, tries) {
+  const q = new URLSearchParams(Object.assign({ op, d: TOKEN }, params || {}));
+  let lastErr;
+  for (let i = 0; i < (tries || 2); i++) {
+    try {
+      const r = await fetch(API + '?' + q.toString(), { cache: 'no-store' });
+      const j = await r.json();
+      if (!j.ok && j.code === 'not_approved') { waiting(); throw new Error(j.error); }
+      if (!j.ok) throw Object.assign(new Error(j.error || 'Something went wrong'), { server: true });
+      return j;
+    } catch (e) { lastErr = e; if (e.server) break; await new Promise(r => setTimeout(r, 1200)); }
+  }
+  if (lastErr && !lastErr.server && /fetch|network|load/i.test(lastErr.message)) throw new Error('No internet. Check mobile data and try again.');
+  throw lastErr;
+}
+
+async function upload(b64) {
+  const tok = rnd(24), size = 4000, parts = [];
+  for (let i = 0; i < b64.length; i += size) parts.push(b64.slice(i, i + size));
+  let next = 0;
+  const worker = async () => { while (next < parts.length) { const k = next++; await api('chunk', { token: tok, seq: k, data: parts[k] }, 3); } };
+  await Promise.all(Array.from({ length: Math.min(6, parts.length) }, worker));
+  return { t: tok, n: parts.length };
+}
+
+function shrink(file, max, q) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', q).split(',')[1]); };
+    img.onerror = () => rej(new Error('Could not read the picture.'));
+    img.src = url;
+  });
+}
+
+/* ---------- back button ---------- */
+let BACK = null, PUSHED = false;
+function setBack(fn) {
+  BACK = fn || null;
+  $('#hb').classList.toggle('hidden', !BACK);
+  if (BACK && !PUSHED) { try { history.pushState({ agw: 1 }, ''); PUSHED = true; } catch (e) {} }
+  if (!BACK && PUSHED) { PUSHED = false; try { history.back(); } catch (e) {} }
+}
+window.addEventListener('popstate', () => { PUSHED = false; if (BACK) { const f = BACK; f(); } });
+$('#hb').onclick = () => { if (BACK) BACK(); };
+
+function setWho() { $('#who').innerHTML = esc(S.me || '') + (S.team ? '<span class="tm">' + (S.team === 'sales' ? 'Sales' : 'Service') + '</span>' : ''); }
+function errBox(msg) { return msg ? '<div class="err">' + esc(msg) + '</div>' : ''; }
+const fdBusy = (btn, txt) => { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>' + (txt || 'Please wait'); };
+
+/* exact GPS for a step that needs it */
+function fdPos() {
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('This phone cannot give location.'));
+    navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }),
+      () => rej(new Error('Turn on location (GPS) and allow it for this app, then try again. लोकेशन चालू करें।')),
+      { enableHighAccuracy: true, timeout: 25000, maximumAge: 30000 });
+  });
+}
+async function fdPhoto(b64) { if (!b64) return {}; const u = await upload(b64); return { ph_t: u.t, ph_n: u.n }; }
+function fdCam(id, label, required) {
+  return '<label>' + label + (required ? ' *' : ' (optional)') + '</label><label class="fdcam" for="' + id + '"><span id="' + id + 'L">📷 Take photo</span></label>' +
+    '<input id="' + id + '" type="file" accept="image/*" capture="environment" class="hidden"><div id="' + id + 'P"></div>';
+}
+function fdCamWire(id, setfn) {
+  const inp = $('#' + id); if (!inp) return;
+  const show = b64 => { $('#' + id + 'P').innerHTML = b64 ? '<img src="data:image/jpeg;base64,' + b64 + '" style="max-width:100%;max-height:200px;margin-top:6px;border-radius:8px">' : ''; $('#' + id + 'L').textContent = b64 ? '📷 Retake photo' : '📷 Take photo'; };
+  inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const b = await shrink(f, 1100, 0.6); setfn(b); show(b); };
+  return show;
+}
+function fdChips(el, opts, cur, cb) {
+  el.innerHTML = opts.map(o => '<button type="button" data-v="' + esc(o[0]) + '" class="' + (o[0] === cur ? 'on' : '') + '">' + esc(o[1]) + '</button>').join('');
+  el.querySelectorAll('button').forEach(b => b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); cb(b.dataset.v); });
+}
+
+/* ---------- background GPS (needs the APK with BackgroundGeolocation) ---------- */
+const GPS = { id: null, buf: [], lastSend: 0, sending: false, denied: false };
+const gpsCap = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() &&
+  window.Capacitor.isPluginAvailable && window.Capacitor.isPluginAvailable('BackgroundGeolocation'));
+try { GPS.buf = JSON.parse(localStorage.getItem('sv_pts') || '[]'); } catch (e) { GPS.buf = []; }
+const homeAt = () => +(store.get('sv_home_at') || 0);
+const homeClear = () => { store.set('sv_home_at', ''); store.set('sv_home_lat', ''); store.set('sv_home_lng', ''); };
+const gpsSave = () => store.set('sv_pts', JSON.stringify(GPS.buf.slice(-4000)));
+async function gpsFlush(force) {
+  if (GPS.sending || !GPS.buf.length) return;
+  if (!force && GPS.buf.length < 15 && Date.now() - GPS.lastSend < 180000) return;
+  GPS.sending = true;
+  try { while (GPS.buf.length) { const part = GPS.buf.slice(0, 40); const j = await api('track', { pts: part.join(';') }, 1); if (j && j.noday) break; GPS.buf.splice(0, part.length); gpsSave(); } GPS.lastSend = Date.now(); } catch (e) {}
+  GPS.sending = false;
+}
+function gpsStart() {
+  if (!gpsCap()) return false;
+  if (GPS.id) return true;
+  const old = store.get('sv_watch');
+  if (old) { try { window.Capacitor.nativePromise('BackgroundGeolocation', 'removeWatcher', { id: old }).catch(() => {}); } catch (e) {} }
+  GPS.id = window.Capacitor.nativeCallback('BackgroundGeolocation', 'addWatcher',
+    { backgroundTitle: 'AGW Field: your working day is on', backgroundMessage: 'Location is recorded until you end the day.', requestPermissions: true, stale: false, distanceFilter: 40 },
+    (loc, err) => {
+      if (err) { if (err.code === 'NOT_AUTHORIZED') GPS.denied = true; return; }
+      if (!loc || !loc.latitude) return;
+      GPS.denied = false;
+      GPS.buf.push([Math.round((loc.time || Date.now()) / 1000), (+loc.latitude).toFixed(5), (+loc.longitude).toFixed(5), Math.round(loc.accuracy || 0), loc.speed ? Math.round(loc.speed * 3.6) : 0, loc.simulated ? 1 : 0].join(','));
+      gpsSave(); gpsFlush();
+    });
+  store.set('sv_watch', GPS.id);
+  return true;
+}
+function gpsStop() {
+  const id = GPS.id || store.get('sv_watch');
+  if (id && gpsCap()) { try { window.Capacitor.nativePromise('BackgroundGeolocation', 'removeWatcher', { id }).catch(() => {}); } catch (e) {} }
+  GPS.id = null; store.set('sv_watch', '');
+}
+function gpsBox() {
+  if (!gpsCap()) return '<div class="muted" style="margin-top:6px">📍 Location is taken at each punch. For full-route tracking, install the AGW Field app (ask the office).</div>';
+  if (GPS.denied) return '<div class="err" style="margin:8px 0 0">Location permission is off for this app. <button class="ghost" id="gpsset" style="margin-top:8px">Open settings – allow location</button></div>';
+  return '<div class="muted" style="margin-top:6px">📍 GPS tracking on' + (GPS.buf.length ? ' · ' + GPS.buf.length + ' waiting to send' : '') + '</div>' +
+    (store.get('sv_batt') ? '' : '<div style="margin-top:8px;background:#fff6e6;border:1px solid #eadfc8;border-radius:10px;padding:10px 12px;font-size:14px;color:#5c4210"><b>One-time setting so tracking is not stopped:</b> Phone Settings → Battery → AGW Field → <b>Allow background activity</b>. Also allow notifications.<button class="ghost" id="battok" style="margin-top:8px">Done</button></div>');
+}
+function gpsWire() {
+  if ($('#gpsset')) $('#gpsset').onclick = () => { try { window.Capacitor.nativePromise('BackgroundGeolocation', 'openSettings', {}).catch(() => {}); } catch (e) {} };
+  if ($('#battok')) $('#battok').onclick = () => { store.set('sv_batt', '1'); dayHome(); };
+}
+
+/* ---------- onboarding ---------- */
+function setup(msg) {
+  setBack(null);
+  app.innerHTML = '<div class="card"><h2>Start the Field app</h2><p class="muted">Enter your mobile number. The office approves this phone once. · ऑफिस एक बार इस फ़ोन को अप्रूव करेगा।</p>' +
+    errBox(msg) + '<label>Your mobile number</label><input id="mob" type="tel" inputmode="numeric" maxlength="14" placeholder="98xxxxxxxx">' +
+    '<div style="height:12px"></div><button class="pri" id="go">Continue</button></div>';
+  $('#go').onclick = async () => {
+    const mob = $('#mob').value.replace(/\D/g, '').slice(-10);
+    if (mob.length !== 10) return setup('Enter your 10-digit mobile number.');
+    fdBusy($('#go'), 'Please wait');
+    const ua = navigator.userAgent, m = ua.match(/Android [\d.]+; ([^;)]+)/);
+    try { const j = await api('register', { mobile: mob, label: 'Android' + (m ? ' ' + m[1].replace(/Build.*/, '').trim() : ' phone'), ua: ua.slice(0, 180) }); S.me = j.name || ''; setWho(); j.status === 'approved' ? start() : waiting(); }
+    catch (e) { setup(e.message); }
+  };
+}
+function waiting() {
+  setBack(null);
+  app.innerHTML = '<div class="card"><h2>Waiting for approval</h2><p>The office has been asked to approve this phone. Once approved, tap below. · अप्रूव होने के बाद नीचे दबाएँ।</p>' +
+    '<button class="pri" id="chk">Check again</button></div>';
+  $('#chk').onclick = start;
+}
+async function start() {
+  try {
+    const j = await api('status');
+    S.me = j.name || ''; setWho();
+    if (j.status === 'approved') return dayHome();
+    if (j.status === 'requested') return waiting();
+    if (j.status === 'wrongteam') { app.innerHTML = '<div class="card"><h2>This phone is set for another app</h2><p>Contact the office — this phone is approved for a different team.</p></div>'; return; }
+    if (j.status === 'revoked') { app.innerHTML = '<div class="card"><h2>This phone is blocked</h2><p>Contact the office.</p></div>'; return; }
+    setup();
+  } catch (e) { app.innerHTML = '<div class="card">' + errBox(e.message) + '<button class="pri" id="re">Try again</button></div>'; $('#re').onclick = start; }
+}
+
+/* ---------- Day home ---------- */
+async function dayHome() {
+  setBack(null);
+  app.innerHTML = '<div class="card"><span class="spin"></span>Loading your day…</div>';
+  try {
+    const j = await api('state'); FD.st = j; S.me = j.me; S.team = j.team; setWho();
+    const d = j.day;
+    if (d && d.state === 'open') { gpsStart(); gpsFlush(true); return dayRunning(d); }
+    if (!d && homeAt()) { gpsStart(); gpsFlush(true); return startDay(); }
+    gpsStop(); gpsFlush(true);
+    if (!d) return morningPunch();
+    dayDone(d);
+  } catch (e) { app.innerHTML = '<div class="card">' + errBox(e.message) + '<button class="pri" id="re">Try again</button></div>'; $('#re').onclick = dayHome; }
+}
+
+function teamBadge() { return S.team ? '<span class="badge ' + S.team + '">' + (S.team === 'sales' ? 'SALES' : 'SERVICE') + '</span>' : ''; }
+
+function histHtml() {
+  const h = (FD.st && FD.st.history) || [];
+  if (!h.length) return '';
+  return '<div class="card"><h2>Last days</h2><div class="list">' + h.map(x => '<div class="it"><div><div class="n">' + esc(x.date) + '</div>' +
+    '<span class="pill ' + (x.state === 'approved' ? 'ok' : (x.state === 'rejected' || x.state === 'auto' ? 'warn' : '')) + '">' + esc(x.state) + '</span></div>' +
+    '<div class="bal"><b>' + inr(x.total) + '</b><div class="muted">' + x.km + ' km · ' + x.visits + ' visits</div></div></div>').join('') + '</div></div>';
+}
+
+function dayDone(d) {
+  homeClear();
+  app.innerHTML = '<div class="card"><h2>Today is done ✓ ' + teamBadge() + '</h2><div class="sum2">' +
+    '<div>Started</div><div class="v">' + esc(d.start) + '</div><div>Ended</div><div class="v">' + esc(d.end || '-') + '</div>' +
+    '<div>Km</div><div class="v">' + d.km + '</div><div>Visits</div><div class="v">' + d.visits.length + '</div>' +
+    '<div><b>Expenses to get</b></div><div class="v"><b>' + inr(d.total) + '</b></div></div>' +
+    (d.flags ? '<div class="err" style="margin-top:10px">' + esc(d.flags).replace(/\n/g, '<br>') + '</div>' : '') +
+    '<p class="muted" style="margin:8px 0 0">The office checks and approves your expenses.</p></div>' + visitsHtml(d) + histHtml();
+}
+
+function morningPunch(msg) {
+  setBack(null);
+  const first = (S.me || '').split(' ')[0];
+  app.innerHTML = '<div class="card"><h2>Good morning' + (first ? ', ' + esc(first) : '') + ' ' + teamBadge() + '</h2>' + errBox(msg) +
+    '<p class="muted">When you leave home for work, punch in here. Your location starts recording from now. · घर से निकलते ही पंच इन करें।</p>' +
+    '<button class="gold" id="punch">🏍️ Punch in – leaving for work</button>' +
+    '<div style="height:10px"></div><button class="ghost" id="skip">Start the day directly</button></div>' + histHtml();
+  $('#skip').onclick = () => startDay();
+  $('#punch').onclick = async () => {
+    fdBusy($('#punch'), 'Getting location…');
+    let pos; try { pos = await fdPos(); } catch (e) { return morningPunch(e.message); }
+    store.set('sv_home_at', Math.round(Date.now() / 1000)); store.set('sv_home_lat', pos.lat); store.set('sv_home_lng', pos.lng);
+    gpsStart(); gpsFlush(true);
+    startDay();
+  };
+}
+
+/* ---------- Start day (start from anywhere — no beat) ---------- */
+function startDay(msg) {
+  const j = FD.st; setBack(null);
+  if (!FD.veh) FD.veh = j.day && j.day.vehicle || 'bike';
+  const lc = (j.last_close || {})[FD.veh] || 0;
+  const meter = FD.veh === 'bike' || FD.veh === 'car';
+  const homeBanner = homeAt() ? '<div style="background:#eaf7ee;border:1px solid #bfe3c9;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:14px;color:#1d5c33">📍 Tracking on since you left home. Enter your opening meter to start the day.</div>' : '';
+  app.innerHTML = '<div class="card"><h2>Start your day · दिन शुरू करें ' + teamBadge() + '</h2>' + errBox(msg) + homeBanner +
+    '<label>Vehicle</label><div class="seg" id="veh"></div>' +
+    '<div id="meterbox"><label>Opening meter reading *</label><input id="rd" type="number" inputmode="numeric" placeholder="e.g. 45210" value="' + esc(FD.reading) + '">' +
+    (lc ? '<div class="muted">Last closing reading: ' + lc + '</div>' : '') + fdCam('mph', 'Photo of the meter', true) + '</div>' +
+    '<p class="muted">You can start from anywhere. Your location is recorded.</p>' +
+    '<button class="gold" id="go">Start day</button></div>' + histHtml();
+  fdChips($('#veh'), [['bike', 'Bike'], ['car', 'Car'], ['bus', 'Bus'], ['other', 'Other']], FD.veh, v => { FD.veh = v; FD.reading = ($('#rd') || {}).value || ''; startDay(); });
+  $('#meterbox').classList.toggle('hidden', !meter);
+  const show = fdCamWire('mph', b => FD.pic = b); if (show && FD.pic) show(FD.pic);
+  $('#go').onclick = async () => {
+    FD.reading = ($('#rd') || {}).value || '';
+    const needMeter = FD.veh === 'bike' || FD.veh === 'car';
+    if (needMeter && !(+FD.reading > 0)) return startDay('Type the opening meter reading.');
+    if (needMeter && !FD.pic) return startDay('Take the photo of the meter.');
+    fdBusy($('#go'), 'Getting location…');
+    try {
+      const pos = await fdPos();
+      $('#go').innerHTML = '<span class="spin"></span>Saving…';
+      const ph = needMeter ? await fdPhoto(FD.pic) : {};
+      gpsStart();
+      await api('start', Object.assign({ key: rnd(32), vehicle: FD.veh, reading: FD.reading || 0, home_at: homeAt() || '', home_lat: store.get('sv_home_lat') || '', home_lng: store.get('sv_home_lng') || '' }, pos, ph), 1);
+      FD.pic = ''; FD.reading = ''; dayHome();
+    } catch (e) { startDay(e.message); }
+  };
+}
+
+/* ---------- Day running ---------- */
+function visitsHtml(d) {
+  if (!d.visits.length) return '';
+  return '<div class="card"><h2>Today\'s visits (' + d.visits.length + ')</h2><div class="list">' + d.visits.map(v => '<div class="it"><div><div class="n">' + esc(v.client) + '</div>' +
+    '<div class="muted">' + esc(v.in) + (v.out ? ' – ' + esc(v.out) : ' · at the client now') + '</div>' +
+    (v.outcome ? '<span class="pill ' + (v.outcome === 'not_met' ? 'warn' : 'ok') + '">' + esc(v.outcome_txt) + '</span>' : '') +
+    (v.remark ? '<div class="muted" style="margin-top:2px">' + esc(v.remark) + '</div>' : '') +
+    '</div></div>').join('') + '</div></div>';
+}
+
+function dayRunning(d) {
+  const open = d.visits.find(v => !v.out);
+  app.innerHTML = '<div class="card"><div class="muted">Day running since ' + esc(d.start) + '</div>' +
+    '<div style="font-weight:700">' + esc(d.vehicle_txt) + (d.start_reading ? ' · opening meter ' + d.start_reading : '') + ' ' + teamBadge() + '</div>' +
+    '<div class="sum2" style="margin-top:8px"><div>Visits</div><div class="v">' + d.visits.length + '</div></div>' + gpsBox() + '</div>' +
+    (open ? '<div class="card" style="border:2px solid var(--gold)"><div class="muted">At the client since ' + esc(open.in) + '</div><div style="font-weight:700;font-size:18px">' + esc(open.client) + '</div>' +
+      '<div style="height:10px"></div><button class="gold" id="out">Check out · what happened?</button><div style="height:8px"></div><button class="ghost" id="cx">Wrong place – cancel this visit</button></div>'
+      : '<div class="card"><button class="gold" id="vis">+ Check in at a client · पहुँचे</button></div>') +
+    visitsHtml(d) +
+    '<div class="card"><button class="pri" id="end">End day</button></div>';
+  if (open) {
+    $('#out').onclick = () => visitOut(open, d);
+    $('#cx').onclick = async () => { if (!confirm('Cancel the visit at ' + open.client + '?')) return; try { await api('visit_cancel', { visit: open.id }); } catch (e) {} dayHome(); };
+  } else $('#vis').onclick = () => pickClient(d);
+  gpsWire();
+  $('#end').onclick = () => endDay(d);
+}
+
+/* ---------- Check in: pick client ---------- */
+function pickClient(d) {
+  setBack(dayHome); $('#ttl').textContent = 'Check in';
+  app.innerHTML = '<div class="card"><h2>Which client?</h2><input id="q" placeholder="Search name, city or mobile" autocomplete="off"><div id="res" style="margin-top:6px"></div></div><button class="ghost" id="back">Back</button>';
+  $('#back').onclick = dayHome;
+  let timer = 0, seq = 0;
+  const run = async () => {
+    const my = ++seq, q = $('#q').value.trim();
+    $('#res').innerHTML = '<p class="muted"><span class="spin"></span>Loading…</p>';
+    try {
+      const j = await api('clients', { q });
+      if (my !== seq) return;
+      if (!j.clients.length) { $('#res').innerHTML = '<p class="muted">No client found. Search by name, city or mobile. New clients are added by the office.</p>'; return; }
+      let lastCity = null;
+      $('#res').innerHTML = j.clients.map((c, i) => {
+        let h = '';
+        if (!q && c.city !== lastCity && !c.done) { h += '<div class="muted" style="margin-top:8px;font-weight:600">' + esc(c.city || 'No city') + '</div>'; lastCity = c.city; }
+        return h + '<div class="cl" data-i="' + i + '" style="' + (c.done ? 'opacity:.5' : '') + '"><div><b>' + esc(c.name) + '</b><div class="muted">' + esc(c.city) + (c.done ? ' · visited today' : '') + '</div></div></div>';
+      }).join('');
+      app.querySelectorAll('.cl').forEach(el => el.onclick = () => checkIn(d, j.clients[+el.dataset.i], el));
+    } catch (e) { if (my === seq) $('#res').innerHTML = errBox(e.message); }
+  };
+  $('#q').oninput = () => { clearTimeout(timer); timer = setTimeout(run, 350); };
+  run();
+}
+async function checkIn(d, c, el) {
+  el.innerHTML = '<div><span class="spin"></span>Checking in at ' + esc(c.name) + '…</div>';
+  try {
+    const pos = await fdPos();
+    const j = await api('visit_in', Object.assign({ partner: c.id, key: rnd(32) }, pos), 1);
+    visitOut(j.visit, d);
+  } catch (e) { alert(e.message); pickClient(d); }
+}
+
+/* ---------- Check out: team outcome + remark ---------- */
+function visitOut(v, d, msg) {
+  setBack(dayHome); $('#ttl').textContent = 'Check out';
+  const outs = (FD.st && FD.st.outcomes) || [];
+  const V = FD.visit = (FD.visit && FD.visit.id === v.id) ? FD.visit : { id: v.id, client: v.client, pid: v.pid, oc: '', remark: '', pic: '' };
+  app.innerHTML = '<div class="card"><div class="muted">At</div><div style="font-weight:700;font-size:18px">' + esc(V.client) + '</div></div>' +
+    '<div class="card"><h2>What happened? · क्या हुआ?</h2>' + errBox(msg) + '<div class="outs">' +
+    outs.map(o => '<button type="button" data-o="' + esc(o[0]) + '" class="' + (V.oc === o[0] ? 'on' : '') + '">' + esc(o[1]) + '</button>').join('') + '</div>' +
+    '<label>Remark' + (S.team === 'sales' ? ' (what to follow up)' : '') + '</label><textarea id="rem" maxlength="300" placeholder="' + (S.team === 'sales' ? 'e.g. gave quote for 3 windows, follow Monday' : 'e.g. fixed handle, one part to order') + '">' + esc(V.remark) + '</textarea>' +
+    fdCam('cph', 'Photo', false) +
+    '<div style="height:12px"></div><button class="gold" id="save">Save visit</button></div>';
+  app.querySelectorAll('.outs button').forEach(b => b.onclick = () => { V.remark = ($('#rem') || {}).value || ''; V.oc = b.dataset.o; visitOut(v, d); });
+  const show = fdCamWire('cph', b => V.pic = b); if (show && V.pic) show(V.pic);
+  $('#save').onclick = async () => {
+    V.remark = $('#rem').value;
+    if (!V.oc) return visitOut(v, d, 'Pick what happened at the visit.');
+    if (S.team === 'sales' && !V.remark.trim()) return visitOut(v, d, 'Write a short remark for the office / follow-up.');
+    fdBusy($('#save'), 'Saving…');
+    let pos = {}; try { pos = await fdPos(); } catch (e) {}
+    try {
+      const ph = await fdPhoto(V.pic);
+      await api('visit_out', Object.assign({ visit: V.id, outcome: V.oc, remark: V.remark }, pos, ph), 1);
+      FD.visit = null; dayHome();
+    } catch (e) { visitOut(v, d, e.message); }
+  };
+}
+
+/* ---------- End day ---------- */
+function endDay(d, msg) {
+  setBack(dayHome); $('#ttl').textContent = 'End day';
+  const E = FD.end = FD.end || { reading: '', pic: '', food: '', auto: '', bus: '', hotel: '', hb: '', other: '', othNote: '' };
+  const meter = d.vehicle === 'bike' || d.vehicle === 'car', bus = d.vehicle === 'bus' || d.vehicle === 'other';
+  const rate = (FD.st && FD.st.rate) || 3;
+  app.innerHTML = '<div class="card"><h2>End your day · दिन समाप्त करें</h2>' + errBox(msg) +
+    (meter ? '<label>Closing meter reading *</label><input id="rd" type="number" inputmode="numeric" value="' + esc(E.reading) + '"><div class="muted" id="kmv">Opening was ' + d.start_reading + '</div>' + fdCam('eph', 'Photo of the meter', true) : '') +
+    '</div><div class="card"><h2>Today\'s expenses</h2>' +
+    '<label>Food (₹) – what you actually spent</label><input id="food" type="number" inputmode="decimal" value="' + esc(E.food) + '" placeholder="0">' +
+    (bus ? '<label>Bus / train / cab fare (₹)</label><input id="bus" type="number" inputmode="decimal" value="' + esc(E.bus) + '" placeholder="0">' : '') +
+    '<label>Auto (₹)</label><input id="auto" type="number" inputmode="decimal" value="' + esc(E.auto) + '" placeholder="0">' +
+    '<label>Hotel (₹)</label><input id="hotel" type="number" inputmode="decimal" value="' + esc(E.hotel) + '" placeholder="0"><div id="hbx" class="' + (+E.hotel > 0 ? '' : 'hidden') + '">' + fdCam('hph', 'Hotel bill photo', false) + '</div>' +
+    '<label>Other (₹)</label><input id="oth" type="number" inputmode="decimal" value="' + esc(E.other) + '" placeholder="0"><input id="othn" placeholder="What was it for?" maxlength="100" value="' + esc(E.othNote) + '" style="margin-top:6px">' +
+    '<div class="sum2" style="margin-top:12px" id="tot"></div>' +
+    '<div style="height:12px"></div><button class="pri" id="go">End day</button></div>';
+  const calc = () => {
+    E.reading = ($('#rd') || {}).value || ''; E.food = $('#food').value; E.auto = $('#auto').value; E.hotel = $('#hotel').value; E.other = $('#oth').value; E.othNote = $('#othn').value;
+    if ($('#bus')) E.bus = $('#bus').value;
+    const km = meter && +E.reading > 0 ? Math.max(0, +E.reading - d.start_reading) : 0;
+    const kmAmt = d.vehicle === 'bike' ? km * rate : 0;
+    const tot = kmAmt + (+E.food || 0) + (+E.auto || 0) + (+E.hotel || 0) + (+E.other || 0) + (bus ? (+E.bus || 0) : 0);
+    if ($('#kmv')) $('#kmv').textContent = 'Opening was ' + d.start_reading + (km ? ' · today ' + km + ' km' : '');
+    $('#hbx').classList.toggle('hidden', !(+E.hotel > 0));
+    $('#tot').innerHTML = (d.vehicle === 'bike' ? '<div>Bike ' + km + ' km × ₹' + rate + '</div><div class="v">' + inr(kmAmt) + '</div>' : '') + '<div><b>Total</b></div><div class="v"><b>' + inr(tot) + '</b></div>';
+  };
+  app.querySelectorAll('input[type=number],#othn').forEach(i => i.oninput = calc); calc();
+  const s1 = fdCamWire('eph', b => E.pic = b); if (s1 && E.pic) s1(E.pic);
+  const s3 = fdCamWire('hph', b => E.hb = b); if (s3 && E.hb) s3(E.hb);
+  $('#go').onclick = async () => {
+    calc();
+    if (meter && !(+E.reading > 0)) return endDay(d, 'Type the closing meter reading.');
+    if (meter && +E.reading < d.start_reading) return endDay(d, 'Closing reading is less than the opening reading (' + d.start_reading + ').');
+    if (meter && !E.pic) return endDay(d, 'Take the photo of the meter.');
+    if (+E.other > 0 && !E.othNote.trim()) return endDay(d, 'Write what the other expense was for.');
+    fdBusy($('#go'), 'Getting location…');
+    try {
+      const pos = await fdPos();
+      $('#go').innerHTML = '<span class="spin"></span>Saving…';
+      const p = Object.assign({ reading: E.reading || 0, food: E.food || 0, auto: E.auto || 0, bus: E.bus || 0, hotel: E.hotel || 0, other: E.other || 0, other_note: E.othNote }, pos);
+      if (E.pic) Object.assign(p, await fdPhoto(E.pic));
+      if (E.hb) { const u = await upload(E.hb); p.hb_t = u.t; p.hb_n = u.n; }
+      await gpsFlush(true);
+      await api('end', p, 1);
+      gpsStop(); homeClear(); FD.end = null; dayHome();
+    } catch (e) { endDay(d, e.message); }
+  };
+}
+
+/* ---------- boot ---------- */
+if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} }
+start();
+</script>
+</body>
+</html>
