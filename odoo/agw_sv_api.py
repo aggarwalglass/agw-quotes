@@ -222,21 +222,22 @@ try:
         dv = need_device()
         u = dv.x_user_id
         q = (P.get('q') or '').strip()
-        dom = own_dom(u)
+        scope = P.get('scope') or 'all'
+        base = own_dom(u) if scope == 'mine' else [('active', '=', True)]
         if q:
             qd = ''.join([c for c in q if c.isdigit()])
             if len(qd) >= 4:
-                dom = [('active', '=', True), '|', ('phone', 'ilike', qd[-10:]), ('phone_sanitized', 'ilike', qd[-10:])]
+                dom = base + ['|', ('phone', 'ilike', qd[-10:]), ('phone_sanitized', 'ilike', qd[-10:])]
             else:
-                dom += ['|', ('name', 'ilike', q), ('city', 'ilike', q)]
-            ps = SU['res.partner'].search(dom, order='name asc', limit=50)
+                dom = base + ['|', ('name', 'ilike', q), ('city', 'ilike', q)]
         else:
-            ps = SU['res.partner'].search(dom, order='name asc', limit=50)
+            dom = base
+        ps = SU['res.partner'].search(dom, order='name asc', limit=50)
         d = open_day(u)
         seen = set(VIS.search([('x_day_id', '=', d.id)]).mapped('x_partner_id').ids) if d else set()
         rows = [{'id': p.id, 'name': p.name or '', 'city': p.city or '', 'done': p.id in seen} for p in ps]
         rows.sort(key=lambda r: (r['done'], (r['city'] or '').lower(), r['name'].lower()))
-        out = {'ok': True, 'clients': rows}
+        out = {'ok': True, 'clients': rows, 'scope': scope, 'has_own': bool(SU['res.partner'].search_count(own_dom(u)))}
 
     elif op == 'start':
         dv = need_device()

@@ -57,7 +57,7 @@ button { font:inherit; border:0; border-radius:12px; padding:14px; width:100%; f
 </style>
 </head>
 <body>
-<header><button id="hb" class="hb hidden" aria-label="Back">←</button><img src="logo.png" alt=""><div class="t" id="ttl">AGW Field</div><div class="who" id="who"></div></header>
+<header><button id="hb" class="hb hidden" aria-label="Back">←</button><img src="logo.png" alt=""><div class="t" id="ttl">AGW Field</div><button id="rf" class="hb hidden" aria-label="Refresh" style="font-size:22px">↻</button><div class="who" id="who"></div></header>
 <main id="app"><div class="card"><span class="spin"></span>Loading…</div></main>
 <script>
 "use strict";
@@ -118,6 +118,8 @@ function setBack(fn) {
 }
 window.addEventListener('popstate', () => { PUSHED = false; if (BACK) { const f = BACK; f(); } });
 $('#hb').onclick = () => { if (BACK) BACK(); };
+function setRefresh(show) { $('#rf').classList.toggle('hidden', !show); }
+$('#rf').onclick = () => { setRefresh(false); start(); };
 
 function setWho() { $('#who').innerHTML = esc(S.me || '') + (S.team ? '<span class="tm">' + (S.team === 'sales' ? 'Sales' : 'Service') + '</span>' : ''); }
 function errBox(msg) { return msg ? '<div class="err">' + esc(msg) + '</div>' : ''; }
@@ -198,7 +200,7 @@ function gpsWire() {
 
 /* ---------- onboarding ---------- */
 function setup(msg) {
-  setBack(null);
+  setBack(null); setRefresh(false);
   app.innerHTML = '<div class="card"><h2>Start the Field app</h2><p class="muted">Enter your mobile number. The office approves this phone once. · ऑफिस एक बार इस फ़ोन को अप्रूव करेगा।</p>' +
     errBox(msg) + '<label>Your mobile number</label><input id="mob" type="tel" inputmode="numeric" maxlength="14" placeholder="98xxxxxxxx">' +
     '<div style="height:12px"></div><button class="pri" id="go">Continue</button></div>';
@@ -212,7 +214,7 @@ function setup(msg) {
   };
 }
 function waiting() {
-  setBack(null);
+  setBack(null); setRefresh(false);
   app.innerHTML = '<div class="card"><h2>Waiting for approval</h2><p>The office has been asked to approve this phone. Once approved, tap below. · अप्रूव होने के बाद नीचे दबाएँ।</p>' +
     '<button class="pri" id="chk">Check again</button></div>';
   $('#chk').onclick = start;
@@ -231,7 +233,7 @@ async function start() {
 
 /* ---------- Day home ---------- */
 async function dayHome() {
-  setBack(null);
+  setBack(null); setRefresh(true);
   app.innerHTML = '<div class="card"><span class="spin"></span>Loading your day…</div>';
   try {
     const j = await api('state'); FD.st = j; S.me = j.me; S.team = j.team; setWho();
@@ -345,16 +347,20 @@ function dayRunning(d) {
 /* ---------- Check in: pick client ---------- */
 function pickClient(d) {
   setBack(dayHome); $('#ttl').textContent = 'Check in';
-  app.innerHTML = '<div class="card"><h2>Which client?</h2><input id="q" placeholder="Search name, city or mobile" autocomplete="off"><div id="res" style="margin-top:6px"></div></div><button class="ghost" id="back">Back</button>';
+  const scope = FD.clientScope || 'all';
+  app.innerHTML = '<div class="card"><h2>Which client?</h2>' +
+    '<div class="seg" id="scope"><button data-s="mine">My clients</button><button data-s="all">All clients</button></div>' +
+    '<input id="q" placeholder="Search name, city or mobile" autocomplete="off"><div id="res" style="margin-top:6px"></div></div><button class="ghost" id="back">Back</button>';
   $('#back').onclick = dayHome;
+  app.querySelectorAll('#scope button').forEach(b => { b.classList.toggle('on', b.dataset.s === scope); b.onclick = () => { FD.clientScope = b.dataset.s; pickClient(d); }; });
   let timer = 0, seq = 0;
   const run = async () => {
     const my = ++seq, q = $('#q').value.trim();
     $('#res').innerHTML = '<p class="muted"><span class="spin"></span>Loading…</p>';
     try {
-      const j = await api('clients', { q });
+      const j = await api('clients', { q, scope: FD.clientScope || 'all' });
       if (my !== seq) return;
-      if (!j.clients.length) { $('#res').innerHTML = '<p class="muted">No client found. Search by name, city or mobile. New clients are added by the office.</p>'; return; }
+      if (!j.clients.length) { $('#res').innerHTML = '<p class="muted">' + ((FD.clientScope === 'mine') ? 'No clients are assigned to you yet. Tap “All clients”, or ask the office to assign your clients.' : 'No client found. Search by name, city or mobile. New clients are added by the office.') + '</p>'; return; }
       let lastCity = null;
       $('#res').innerHTML = j.clients.map((c, i) => {
         let h = '';
