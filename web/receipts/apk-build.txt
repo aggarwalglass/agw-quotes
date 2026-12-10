@@ -1,2 +1,2 @@
-Change this file to build a new AGW Receipts APK.
-build 2 - 5 Dec 2026: GPS tracking during the working day (BackgroundGeolocation plugin)
+AGW Receipts APK build trigger.
+build 3 — 2026-12-10 — proper adaptive launcher icon (fixes missing icon on home screen / app drawer).

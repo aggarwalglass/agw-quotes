@@ -53,12 +53,8 @@ jobs:
           open(p, 'w').write(s)
           PY
           grep -n "permission" $M
-          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            cp www/icon-192.png android/app/src/main/res/mipmap-$d/ic_launcher.png
-            cp www/icon-192.png android/app/src/main/res/mipmap-$d/ic_launcher_round.png
-            rm -f android/app/src/main/res/mipmap-$d/ic_launcher_foreground.png
-          done
-          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          pip install --quiet --break-system-packages pillow || pip install --quiet pillow
+          python3 "$GITHUB_WORKSPACE/scripts/android_icons.py" www/logo.png android/app/src/main/res '#FFFFFF'
           if [ -n "${{ secrets.KEYSTORE_B64 }}" ]; then echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > android/app/agw.keystore;
           else keytool -genkeypair -keystore android/app/agw.keystore -alias agw -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Aggarwal Glass Works, O=AGW, L=Bathinda, C=IN"; fi
           # version number grows with every build so a new APK installs as an update (GPS tracking from receipts-v2)
