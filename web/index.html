@@ -862,6 +862,18 @@ function bindGate(){
     state.newStaff = n; if(!n.pin){ toast("Set a PIN for the new person"); return; }
     act(async () => { await api("saveStaff", n); state.newStaff = null; }, "Person added"); });
 }
+/* Pavas 11 Dec 2026: typing in a search box must not rebuild the box itself (the phone keyboard jumped back to letters after each digit).
+   Rebuild only the counts and the list, keep the search box as it is. */
+function softRender(){
+  const app = $("#app"); if(!app) return render();
+  const fn = state.view==="glass" ? viewGlassOrders : state.view==="sales" ? viewSales : state.view==="rfq" ? viewRfq : null;
+  if(!fn) return render();
+  const tmp = document.createElement("div"); tmp.innerHTML = fn();
+  let swapped = 0;
+  [".stats", ".list"].forEach(sel => { const a = app.querySelector(sel), b = tmp.querySelector(sel); if(a && b){ a.replaceWith(b); swapped++; } });
+  if(!swapped) return render();
+  bind();
+}
 function render(){
   const nav = $("nav"); if(nav) nav.hidden = gate.state!=="ok";
   const tb = $("#nav-team"); if(tb) tb.hidden = !gate.isAdmin;
@@ -1417,7 +1429,7 @@ function bind(){
     const rf = $("#rqRefresh"); if(rf) rf.onclick = () => { state.rfqMsg = null; loadRfq(true); render(); };
     const rn = $("#rqNew"); if(rn) rn.onclick = () => { state.rfqNew = {vendors:[]}; state.rfqMsg = null; needVendors(); if(!state.sales || !state.sales.rows) loadSales(false); render(); };
     const rx = $("#rq-x"); if(rx) rx.onclick = () => { state.rfqNew = null; render(); };
-    const rqs = $("#rqSearch"); if(rqs) rqs.oninput = e => { R.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#rqSearch"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
+    const rqs = $("#rqSearch"); if(rqs) rqs.oninput = e => { R.q = e.target.value; const pos = e.target.selectionStart; softRender(); };
     const N = state.rfqNew;
     if(N){
       const c = $("#rq-client"); if(c) c.oninput = e => { N.client = e.target.value; };
@@ -1474,7 +1486,7 @@ function bind(){
   if(state.view==="glass"){
     const G = state.gl || {};
     const rf = $("#glRefresh"); if(rf) rf.onclick = () => loadGlass(true);
-    const sq = $("#glSearch"); if(sq) sq.oninput = e => { G.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#glSearch"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
+    const sq = $("#glSearch"); if(sq) sq.oninput = e => { G.q = e.target.value; const pos = e.target.selectionStart; softRender(); };
     const gf = $("#glF"); if(gf) gf.onchange = e => { G.f = e.target.value; render(); };
     const gd = $("#glDone"); if(gd) gd.onchange = e => { G.done = e.target.checked; G.rows = null; render(); loadGlass(true); };
     document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const id = b.getAttribute("data-go"); G.open = String(G.open)===id ? "" : id; render(); });
@@ -1553,7 +1565,7 @@ function bind(){
   if(state.view==="sales"){
     const S = state.sales || {};
     const rf = $("#salesRefresh"); if(rf) rf.onclick = () => loadSales(true);
-    const sq = $("#salesSearch"); if(sq) sq.oninput = e => { S.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#salesSearch"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
+    const sq = $("#salesSearch"); if(sq) sq.oninput = e => { S.q = e.target.value; const pos = e.target.selectionStart; softRender(); };
     const sb = $("#salesBy"); if(sb) sb.onchange = e => { S.sp = e.target.value; render(); };
     const sp = $("#salesSp"); if(sp) sp.onchange = e => { S.staffId = e.target.value; S.rows = null; render(); loadSales(true); };
     document.querySelectorAll("[data-so]").forEach(b => b.onclick = () => { const id = b.getAttribute("data-so"); S.open = S.open===id ? "" : id; render(); });
