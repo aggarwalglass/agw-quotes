@@ -1085,16 +1085,17 @@ function goDetail(o){
       <label class="row note" style="gap:6px;margin-top:8px"><input type="checkbox" id="gm-n" ${GA.notify !== false ? "checked" : ""}> Mail ${esc(o.vendor || "the current vendor")} to cancel these pieces</label>
       <div class="note">The new vendor gets a new glass order (mailed now) with only these pieces.</div>
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="gm-send" type="button">${GA.busy ? "Sending…" : "Move pieces"}</button><button class="btn ghost" id="ga-x" type="button">Close</button></div></div>` : "";
+  // Pavas 11 Dec 2026 13:42: everything pending is received good, except the pieces the user marks short / defective.
   const rcvHtml = GA && GA.kind === "receive" ? `<div style="margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
       <b>Mark glass received</b>
-      <div class="note" style="margin-top:6px">Enter what came today from ${esc(o.vendor || "the vendor")}. Good pieces count as received; defective pieces stay pending until good ones come.</div>
-      <div style="overflow-x:auto"><table class="dt"><thead><tr><th>Window</th><th>Glass</th><th class="num">W × H</th><th class="num">Pending</th><th class="num">Good</th><th class="num">Defective</th><th>Defect</th></tr></thead><tbody>${(o.pieces||[]).filter(p => p.pend > 0).map(p => {
-        const v = (GA.rcv || {})[p.id] || {};
+      <div class="note" style="margin-top:6px">All pending pieces are marked received. Only for a piece that did not come, came short or came defective, enter how many and why. Short / pending pieces stay pending; defective pieces stay pending until good ones come.</div>
+      <div style="overflow-x:auto"><table class="dt"><thead><tr><th>Window</th><th>Glass</th><th class="num">W × H</th><th class="num">Pending</th><th class="num">Short / defective</th><th>Reason</th><th class="num">Received good</th></tr></thead><tbody>${(o.pieces||[]).filter(p => p.pend > 0).map(p => {
+        const v = (GA.rcv || {})[p.id] || {}, q = Math.min(p.pend, Math.max(0, parseInt(v.q || "0", 10) || 0));
         return `<tr><td>${esc(p.win||"")}</td><td>${esc(p.g||"")}</td><td class="num">${p.w} × ${p.h}</td><td class="num">${p.pend}</td>
-        <td class="num"><input class="gr-ok" data-lid="${p.id}" data-max="${p.pend}" type="number" min="0" max="${p.pend}" value="${v.ok != null ? v.ok : ""}" placeholder="0" style="width:58px;text-align:right"></td>
-        <td class="num"><input class="gr-bad" data-lid="${p.id}" type="number" min="0" value="${v.bad != null ? v.bad : ""}" placeholder="0" style="width:58px;text-align:right"></td>
-        <td><select class="gr-rs" data-lid="${p.id}" style="width:auto">${[["broken","Broken"],["wrong_size","Wrong size"],["defect","Defect in glass"],["other","Other"]].map(([k,t]) => `<option value="${k}" ${(v.rs||"broken")===k ? "selected" : ""}>${t}</option>`).join("")}</select></td></tr>`; }).join("") || `<tr><td colspan="7" class="note">No pieces pending.</td></tr>`}</tbody></table></div>
-      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="gr-all" type="button">All pending came good</button><button class="btn" id="gr-send" type="button">${GA.busy ? "Saving…" : "Save receipt"}</button><button class="btn ghost" id="ga-x" type="button">Close</button></div></div>` : "";
+        <td class="num"><input class="gr-q" data-lid="${p.id}" data-max="${p.pend}" type="text" inputmode="numeric" autocomplete="off" value="${v.q != null ? esc(v.q) : ""}" placeholder="0" style="width:58px;text-align:right"></td>
+        <td><select class="gr-rs" data-lid="${p.id}" style="width:auto">${[["short","Short / pending"],["broken","Broken"],["wrong_size","Wrong size"],["defect","Defect in glass"],["other","Other"]].map(([k,t]) => `<option value="${k}" ${(v.rs||"short")===k ? "selected" : ""}>${t}</option>`).join("")}</select></td>
+        <td class="num"><b class="gr-good" data-lid="${p.id}">${p.pend - q}</b></td></tr>`; }).join("") || `<tr><td colspan="7" class="note">No pieces pending.</td></tr>`}</tbody></table></div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn" id="gr-send" type="button">${GA.busy ? "Saving…" : "Save receipt"}</button><button class="btn ghost" id="ga-x" type="button">Close</button></div></div>` : "";
   // Pavas 11 Dec 2026: any glass team member can mark glass received on any placed order (TOSTEM too); the other actions stay for their own non-TOSTEM orders.
   const canRcv = o.id && ["Ordered","Part received"].includes(o.state) && (o.pieces||[]).some(p => p.pend > 0);
   const rcvBtn = canRcv ? `<button class="btn" data-ga="receive" data-gid="${o.id}" type="button">📦 Mark received</button>` : "";
@@ -1520,32 +1521,33 @@ function bind(){
       render();
     };
     const grKeep = () => { const A = state.goAct; if(!A || A.kind !== "receive") return; A.rcv = A.rcv || {};
-      document.querySelectorAll(".gr-ok").forEach(i => { const id = i.getAttribute("data-lid"); (A.rcv[id] = A.rcv[id] || {}).ok = i.value; });
-      document.querySelectorAll(".gr-bad").forEach(i => { const id = i.getAttribute("data-lid"); (A.rcv[id] = A.rcv[id] || {}).bad = i.value; });
+      document.querySelectorAll(".gr-q").forEach(i => { const id = i.getAttribute("data-lid"), max = parseInt(i.getAttribute("data-max") || "0", 10) || 0;
+        (A.rcv[id] = A.rcv[id] || {}).q = i.value;
+        const q = Math.min(max, Math.max(0, parseInt(i.value || "0", 10) || 0)); const g = document.querySelector(`.gr-good[data-lid="${id}"]`); if(g) g.textContent = String(max - q); });
       document.querySelectorAll(".gr-rs").forEach(i => { const id = i.getAttribute("data-lid"); (A.rcv[id] = A.rcv[id] || {}).rs = i.value; }); };
-    document.querySelectorAll(".gr-ok, .gr-bad").forEach(i => i.oninput = grKeep);
+    document.querySelectorAll(".gr-q").forEach(i => i.oninput = grKeep);
     document.querySelectorAll(".gr-rs").forEach(i => i.onchange = grKeep);
-    const gra = $("#gr-all"); if(gra) gra.onclick = () => { document.querySelectorAll(".gr-ok").forEach(i => { i.value = i.getAttribute("data-max"); }); document.querySelectorAll(".gr-bad").forEach(i => { i.value = ""; }); grKeep(); };
     const grs = $("#gr-send"); if(grs) grs.onclick = async () => {
       const A = state.goAct; if(!A || A.busy) return;
       grKeep();
-      const parts = []; let good = 0, bad = 0, err = "";
-      document.querySelectorAll(".gr-ok").forEach(i => {
+      const parts = []; let good = 0, bad = 0, short = 0, err = "";
+      document.querySelectorAll(".gr-q").forEach(i => {
         const id = i.getAttribute("data-lid"), max = parseInt(i.getAttribute("data-max") || "0", 10) || 0;
-        const ok = Math.max(0, parseInt(i.value || "0", 10) || 0);
-        const bi = document.querySelector(`.gr-bad[data-lid="${id}"]`), ri = document.querySelector(`.gr-rs[data-lid="${id}"]`);
-        const b2 = Math.max(0, parseInt((bi && bi.value) || "0", 10) || 0);
-        if(ok > max) err = "Good pieces can't be more than the pending pieces.";
-        if(ok || b2){ parts.push(id + ":" + ok + ":" + b2 + ":" + (b2 ? ((ri && ri.value) || "defect") : "")); good += ok; bad += b2; }
+        const q = Math.max(0, parseInt(i.value || "0", 10) || 0);
+        const ri = document.querySelector(`.gr-rs[data-lid="${id}"]`), rs = (ri && ri.value) || "short";
+        if(q > max){ err = "Short / defective can't be more than the pending pieces."; return; }
+        const ok = max - q;
+        parts.push(id + ":" + ok + ":" + q + ":" + (q ? rs : ""));
+        good += ok; if(q){ if(rs === "short") short += q; else bad += q; }
       });
       if(err){ toast(err); return; }
-      if(!parts.length){ toast("Enter the pieces received"); return; }
+      if(!good && !bad){ toast("Nothing to record: every piece is short."); return; }
       const chunks = ["", "", "", ""]; let k = 0;
-      for(const pt of parts){ while(k < 4 && (chunks[k] + (chunks[k] ? ";" : "") + pt).length > 390) k++; if(k >= 4){ toast("Too many pieces at once - save part of them first"); return; } chunks[k] += (chunks[k] ? ";" : "") + pt; }
-      if(!confirm("Record " + good + " good" + (bad ? " and " + bad + " defective" : "") + " piece(s) as received today?")) return;
+      for(const pt of parts){ while(k < 4 && (chunks[k] + (chunks[k] ? ";" : "") + pt).length > 390) k++; if(k >= 4){ toast("Too many pieces at once - ask the office to record this receipt in Odoo"); return; } chunks[k] += (chunks[k] ? ";" : "") + pt; }
+      if(!confirm("Record " + good + " piece(s) received good" + (short ? ", " + short + " short / pending" : "") + (bad ? ", " + bad + " defective" : "") + "?")) return;
       A.busy = true; render();
       try{ const r = await glassOp("go_action", {id:A.id, act:"receive", rows:chunks[0], rowsb:chunks[1], rowsc:chunks[2], rowsd:chunks[3]});
-        state.goAct = null; state.goActMsg = {id:A.id, text:"Receipt recorded in Odoo: " + good + " good" + (bad ? ", " + bad + " defective" : "") + " piece(s)." + (r && r.pending != null ? " Still pending: " + r.pending + "." : "")};
+        state.goAct = null; state.goActMsg = {id:A.id, text:"Receipt recorded in Odoo: " + good + " good" + (short ? ", " + short + " short" : "") + (bad ? ", " + bad + " defective" : "") + "." + (r && r.pending != null ? " Still pending: " + r.pending + "." : "")};
         loadGlass(true); }
       catch(e){ A.busy = false; toast(String(e.message||e)); }
       render();
