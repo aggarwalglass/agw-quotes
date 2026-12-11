@@ -1083,13 +1083,16 @@ function goDetail(o){
         <td class="num"><input class="gr-bad" data-lid="${p.id}" type="number" min="0" value="${v.bad != null ? v.bad : ""}" placeholder="0" style="width:58px;text-align:right"></td>
         <td><select class="gr-rs" data-lid="${p.id}" style="width:auto">${[["broken","Broken"],["wrong_size","Wrong size"],["defect","Defect in glass"],["other","Other"]].map(([k,t]) => `<option value="${k}" ${(v.rs||"broken")===k ? "selected" : ""}>${t}</option>`).join("")}</select></td></tr>`; }).join("") || `<tr><td colspan="7" class="note">No pieces pending.</td></tr>`}</tbody></table></div>
       <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="gr-all" type="button">All pending came good</button><button class="btn" id="gr-send" type="button">${GA.busy ? "Saving…" : "Save receipt"}</button><button class="btn ghost" id="ga-x" type="button">Close</button></div></div>` : "";
-  const actHtml = !canAct ? "" : GA && GA.kind === "receive" ? rcvHtml : GA && GA.kind === "move" ? moveHtml : GA && GA.kind === "revise" ? `<div style="margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
+  // Pavas 11 Dec 2026: any glass team member can mark glass received on any placed order (TOSTEM too); the other actions stay for their own non-TOSTEM orders.
+  const canRcv = o.id && ["Ordered","Part received"].includes(o.state) && (o.pieces||[]).some(p => p.pend > 0);
+  const rcvBtn = canRcv ? `<button class="btn" data-ga="receive" data-gid="${o.id}" type="button">📦 Mark received</button>` : "";
+  const actHtml = GA && GA.kind === "receive" && canRcv ? rcvHtml : !canAct ? (rcvBtn ? `<div class="row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">${rcvBtn}</div>` : "") : GA && GA.kind === "move" ? moveHtml : GA && GA.kind === "revise" ? `<div style="margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
       <b>Send revised order to the vendor</b>
       <label class="f" style="margin-top:8px">Revised sheet (photo, PDF or Excel)<input id="ga-file" type="file" multiple accept="image/*,.pdf,.xls,.xlsx,.csv"></label>
       <label class="f" style="margin-top:8px">What changed<textarea id="ga-note" rows="2" placeholder="e.g. W5 cancelled, W2 size changed">${esc(GA.note||"")}</textarea></label>
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="ga-send" type="button">${GA.busy ? "Sending…" : "Send revision"}</button><button class="btn ghost" id="ga-x" type="button">Close</button></div></div>`
     : `<div class="row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">
-      ${o.state !== "On hold" && (o.pieces||[]).some(p => p.pend > 0) ? `<button class="btn" data-ga="receive" data-gid="${o.id}" type="button">📦 Mark received</button>` : ""}
+      ${rcvBtn}
       ${o.piNew ? `<button class="btn" data-ga="confirm_pi" data-gid="${o.id}" type="button">✔ Confirm PI to vendor</button>` : ""}
       ${o.state !== "On hold" ? `<button class="btn" data-ga="hold" data-gid="${o.id}" type="button">⏸ Hold</button>` : `<button class="btn" data-ga="release" data-gid="${o.id}" type="button">▶ Release hold</button>`}
       ${o.state !== "On hold" ? `<button class="btn" data-ga="revise" data-gid="${o.id}" type="button">✏️ Send revision</button>` : ""}
