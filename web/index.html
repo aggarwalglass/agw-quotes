@@ -1251,7 +1251,7 @@ function viewEdit(){
   </div></section>
 
   <section class="panel"><h2>Bill to</h2><div class="grid two">
-    <label class="f">Client name<input id="c-name" data-c="name" autocomplete="off" value="${esc(cl.name)}" placeholder="Start typing to pick a saved client"></label>
+    <label class="f">Client name<input id="c-name" data-c="name" autocomplete="off" value="${esc(cl.name)}" placeholder="Tap to pick a saved client, or type a new name"></label>
     <label class="f">Company / site<input id="c-company" data-c="company" value="${esc(cl.company)}"></label>
     <label class="f">Phone<input id="c-phone" data-c="phone" inputmode="tel" value="${esc(cl.phone)}"></label>
     <label class="f">Email<input id="c-email" data-c="email" type="email" value="${esc(cl.email)}"></label>
@@ -1690,7 +1690,8 @@ function bind(){
   document.querySelectorAll("[data-up]").forEach(b => b.addEventListener("click", () => { const i=+b.dataset.up; [q.items[i-1],q.items[i]]=[q.items[i],q.items[i-1]]; state.dirty=true; render(); }));
   document.querySelectorAll('.item [data-k="name"]').forEach(inp => attachPicker(inp, qs => matchRows(qs, state.products, p => [p.name, p.code, p.desc].join(" "), p => p.name)
     .map(p => ({v:p.name, sub:[p.code, p.price ? "Rs. " + inr(p.price,0) + (p.unit ? " / " + p.unit : "") : p.unit].filter(Boolean).join(" · ")}))));
-  { const cn = document.getElementById("c-name"); if(cn) attachPicker(cn, qs => qs ? matchRows(qs, state.clients, c => [c.name, c.company, c.phone].join(" "), c => c.name).map(c => ({v:c.name, sub:[c.company, c.phone].filter(Boolean).join(" · ")})) : []); }
+  // Pavas 12 Dec 2026: tapping Client name opens the list of saved clients (no need to type first); typing filters it.
+  { const cn = document.getElementById("c-name"); if(cn) attachPicker(cn, qs => (qs ? matchRows(qs, state.clients, c => [c.name, c.company, c.phone].join(" "), c => c.name) : [...state.clients].sort((a,b) => String(a.name||"").localeCompare(String(b.name||""))).slice(0, 60)).map(c => ({v:c.name, sub:[c.company, c.phone].filter(Boolean).join(" · ")}))); }
   on("addItem","click", () => { q.items.push(blankItem()); state.dirty=true; render(); const n=$(`#it-name-${q.items.length-1}`); n && n.focus(); });
   on("addBx","click", () => { const dc = state.colours.find(c=>/brush gold/i.test(c.name)) || state.colours[0]; state.bx = {range:(RANGES.find(R => state.priceDocs[R.id]) || RANGES[0]).id, sys:"", w:"", wu:"INCH", h:"", hu:"INCH", qty:1, colour: dc ? dc.name : "", parts:[], div:true}; render(); const s=$("#bx-sys"); s && s.focus(); });
   on("bxClose","click", () => { state.bx = null; render(); });
