@@ -802,7 +802,7 @@ async function tryLogin(){
   }catch(e){ gate.msg = e.message; if(gate.state !== "pending") gate.state = "login"; }
   gate.busy = false; render();
 }
-function openApp(){ gate.state = "ok"; render(); if(!state.dataStarted){ state.dataStarted = true; startData(); } doSync(); }
+function openApp(){ gate.state = "ok"; render(); if(!state.dataStarted){ state.dataStarted = true; startData(); loadOdooFirm(); } doSync(); }
 function viewLock(){
   const g = gate, box = inner => `<section class="panel" style="max-width:440px;margin:40px auto"><h1 style="margin-top:0">AGW Quote Maker</h1>${inner}</section>`;
   if(g.state === "checking") return box(`<p class="note">Starting…</p>`);
@@ -1409,14 +1409,15 @@ function viewFirm(){
   const f = state.firm;
   return `<div class="row"><h1>Firm details</h1><span class="spacer"></span><button class="btn primary" id="saveFirm" ${db?"":"disabled"}>Save details</button></div>
   <p class="note" style="margin:0">These print on every PDF. The number prefix and default terms apply to new quotes.</p>
+  <p class="note" style="margin:0">${odooFirm ? "The firm name, GSTIN, address, home state, phone and email come from the company card in Odoo. Change them there and they change here." : "The firm name, GSTIN, address, home state, phone and email normally come from Odoo \u2014 it could not be reached just now, so the details saved here are being used."}</p>
   <section class="panel"><div class="grid two">
-    <label class="f">Firm name<input id="f-name" data-f="name" value="${esc(f.name)}"></label>
+    <label class="f">Firm name<input id="f-name" ${odooFirm?"readonly":""} data-f="name" value="${esc(f.name)}"></label>
     <label class="f">Tagline (cover page)<input id="f-tagline" data-f="tagline" value="${esc(f.tagline||"")}" placeholder="Architectural glass &amp; slim profile systems"></label>
-    <label class="f">GSTIN<input id="f-gstin" data-f="gstin" value="${esc(f.gstin)}" placeholder="Add your GSTIN"></label>
-    <label class="f" style="grid-column:1/-1">Address<textarea id="f-address" data-f="address" rows="2">${esc(f.address)}</textarea></label>
-    <label class="f">Email (not printed)<input id="f-email" data-f="email" value="${esc(f.email)}"></label>
-    <label class="f">Office phone (not printed; quotes show the salesperson's number)<input id="f-phone" data-f="phone" value="${esc(f.phone)}"></label>
-    <label class="f">Home state (for CGST/SGST)<input id="f-state" data-f="state" value="${esc(f.state)}"></label>
+    <label class="f">GSTIN<input id="f-gstin" ${odooFirm?"readonly":""} data-f="gstin" value="${esc(f.gstin)}" placeholder="Add your GSTIN"></label>
+    <label class="f" style="grid-column:1/-1">Address<textarea id="f-address"${odooFirm?" readonly":""} data-f="address" rows="2">${esc(f.address)}</textarea></label>
+    <label class="f">Email (not printed)<input id="f-email" ${odooFirm?"readonly":""} data-f="email" value="${esc(f.email)}"></label>
+    <label class="f">Office phone (not printed; quotes show the salesperson's number)<input id="f-phone" ${odooFirm?"readonly":""} data-f="phone" value="${esc(f.phone)}"></label>
+    <label class="f">Home state (for CGST/SGST)<input id="f-state" ${odooFirm?"readonly":""} data-f="state" value="${esc(f.state)}"></label>
     <label class="f">Quote number prefix<input id="f-prefix" data-f="prefix" value="${esc(f.prefix)}"></label>
     <label class="f">Validity (days)<input id="f-valid" data-f="validityDays" type="number" value="${esc(f.validityDays)}"></label>
     <label class="f">Account name<input id="f-accName" data-f="accName" value="${esc(f.accName||"")}"></label>
@@ -1663,7 +1664,8 @@ function bind(){
   if(state.view==="firm"){
     document.querySelectorAll("[data-f]").forEach(el => el.addEventListener("input", () => { state.firmDraft = state.firmDraft || {...state.firm}; state.firmDraft[el.dataset.f] = el.value; }));
     on("saveFirm","click", async () => { const d = {...state.firm, ...(state.firmDraft||{})}; d.validityDays = num(d.validityDays)||15;
-      try{ await db.doc("settings/firm").set(d); state.firm=d; state.firmDraft=null; toast("Firm details saved"); }catch(e){ toast("Couldn't save: "+(e.message||e.code)); } });
+      if(odooFirm) ODOO_FIRM_KEYS.forEach(k => { delete d[k]; });
+      try{ await db.doc("settings/firm").set(d); state.firm=d; applyOdooFirm(); state.firmDraft=null; toast("Firm details saved"); }catch(e){ toast("Couldn't save: "+(e.message||e.code)); } });
   }
   if(state.view!=="edit") return;
   const q = state.edit;
@@ -2470,10 +2472,23 @@ render();
   else { gate.state = "login"; render(); }
   if("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
+// Pavas 12 Dec 2026: the firm's own details print from the Odoo company card, so the app can never
+// show a stale name, address or GSTIN. The tagline, prefix, validity, bank block and terms stay the app's.
+const ODOO_FIRM_KEYS = ["name", "gstin", "address", "state", "phone", "email"];
+let odooFirm = null;
+function applyOdooFirm(){ if(odooFirm) Object.assign(state.firm, odooFirm); }
+function loadOdooFirm(){
+  glassOp("go_action", {act:"firm"}).then(r => {
+    if(!r || !r.firm) return;
+    const f = {}; ODOO_FIRM_KEYS.forEach(k => { if(r.firm[k]) f[k] = r.firm[k]; });
+    if(!Object.keys(f).length) return;
+    odooFirm = f; applyOdooFirm(); render();
+  }).catch(() => {});
+}
 function startData(){
   const slowT = setTimeout(() => { if(!state.loaded){ state.slow=true; render(); } }, 10000);
   db.doc("counters/qno").onSnapshot(s => { if(s.exists) state.lastNo = Math.max(num(state.lastNo), num(s.data().last)); }, () => {});
-  db.doc("settings/firm").onSnapshot(s => { if(s.exists){ state.firm = {...DEFAULT_FIRM, ...s.data()}; if(state.view!=="edit" && state.view!=="firm") render(); } }, () => {});
+  db.doc("settings/firm").onSnapshot(s => { if(s.exists){ state.firm = {...DEFAULT_FIRM, ...s.data()}; applyOdooFirm(); if(state.view!=="edit" && state.view!=="firm") render(); } }, () => {});
   db.collection("glass").orderBy("name").onSnapshot(s => { state.glass = s.docs.map(d => ({id:d.id, ...d.data()})); if(state.view==="options") render(); }, () => {});
   db.collection("colours").orderBy("name").onSnapshot(s => { state.colours = s.docs.map(d => ({id:d.id, ...d.data()})); if(state.view==="options") render(); }, () => {});
   RANGES.forEach(R => db.doc(R.doc).onSnapshot(s => { const had = !!state.priceDocs[R.id]; state.priceDocs[R.id] = s.exists ? s.data() : null; if(state.view==="products" || (state.view==="edit" && !had && !state.bx)) render(); }, () => {}));
