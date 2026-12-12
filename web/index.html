@@ -230,6 +230,20 @@ function calc(q){
     const g = t*r/100;
     taxable+=t; tax+=g; return {taxable:t, tax:g, total:t+g};
   });
+  // Pavas 12 Dec 2026: an extra discount on the whole quote, on top of any per-item discount. It comes off the
+  // items (not freight or the other charges), spread across them in proportion, so each GST rate's share stays right.
+  const grossItems = rows.reduce((a, r) => a + r.total, 0);
+  let qDisc = 0;
+  if(grossItems > 0){
+    qDisc = q.qDiscType === "amt" ? num(q.qDisc) : grossItems * num(q.qDisc) / 100;
+    if(qDisc < 0) qDisc = 0;
+    if(qDisc > grossItems) qDisc = grossItems;
+  }
+  if(qDisc > 0){
+    const keep = 1 - qDisc / grossItems;
+    taxable = 0; tax = 0;
+    rows.forEach(r => { r.taxable *= keep; r.tax *= keep; r.total *= keep; taxable += r.taxable; tax += r.tax; });
+  }
   const itemsTaxable = taxable, itemsTotal = rows.reduce((a,r) => a + r.total, 0);
   // Lakshay 8 Dec 2026: each charge (freight, installation ...) is "incl" (GST included), "extra" (GST added) or "direct" (client pays directly: no GST, not in our bill)
   const all = [...(num(q.freight) ? [{name:"Freight / transport", amt:q.freight, gst:q.freightGst, mode:q.freightMode || (q.freightDirect ? "direct" : ""), freight:true}] : []), ...(q.charges||[]).filter(x => num(x.amt))];
@@ -243,6 +257,7 @@ function calc(q){
   const directTotal = direct.reduce((a,x) => a + x.amt, 0);
   const raw = taxable+tax+directTotal, grand = Math.round(raw);
   return {rows, taxable, tax, fr, frTax, chs, svc, direct, directTotal, itemsTaxable, svcTaxable: taxable - itemsTaxable, itemsTotal, svcTotal: raw - directTotal - itemsTotal, incl: inclQ(q), round: grand-raw, grand,
+    grossItems, qDisc, qDiscPct: grossItems > 0 ? qDisc / grossItems * 100 : 0,
     allIncl: inclQ(q) && !direct.length && svc.every(x => x.mode === "incl")};
 }
 function words(n){
@@ -1290,6 +1305,12 @@ function viewEdit(){
         <button class="btn" data-ch-add="Other charge">+ Other charge</button></div>
     </div>
     <div class="totals">
+      <label class="f" style="margin-bottom:8px">Discount on the whole quote
+        <span class="row" style="gap:6px">
+          <input id="q-qdisc" data-q="qDisc" type="text" inputmode="decimal" autocomplete="off" value="${esc(q.qDisc||"")}" placeholder="0" style="flex:1;min-width:0">
+          <select id="q-qdtype" data-q="qDiscType" style="width:92px"><option value="pct" ${q.qDiscType!=="amt"?"selected":""}>%</option><option value="amt" ${q.qDiscType==="amt"?"selected":""}>Rs.</option></select>
+        </span></label>
+      <span class="note" style="display:block;margin:-4px 0 8px">Comes off the items only, not freight or the other charges. GST is worked out after it.</span>
       ${totalLines(q, c, q.taxMode==="intra").map(([a,b]) => `<div><span>${esc(a)}</span><span>Rs. ${b}</span></div>`).join("")}
       ${c.incl ? `<div class="note"><span>GST inside this quote (not printed)</span><span>Rs. ${inr(c.tax)}</span></div>` : ""}
       <div class="grand"><span>Grand total</span><span>Rs. ${inr(c.grand,0)}</span></div>
@@ -1676,7 +1697,7 @@ function bind(){
     const k=el.dataset.q; if(k==="priceMode") q.gstOn = true; if(k==="freight" && !num(q.freight) && num(el.value)) setTimeout(() => rerenderKeep(el.id), 0); q[k] = (k==="gstOn" || k==="showSizes" || k==="interest") ? el.value==="yes" : k==="rev" ? num(el.value) : el.value; mark();
     if(k==="freightGst" && num(q.freightIncl)) q.freight = Math.round(num(q.freightIncl)/(1+gstRate(el.value)/100)*100)/100;
     if(k==="freight") delete q.freightIncl;
-    if(el.tagName==="SELECT" || k==="freight") rerenderKeep(el.id);
+    if(el.tagName==="SELECT" || k==="freight" || k==="qDisc") rerenderKeep(el.id);
   }));
   document.querySelectorAll("[data-s]").forEach(el => el.addEventListener("input", () => { q.site = q.site || {}; q.site[el.dataset.s] = el.value; mark(); }));
   document.querySelectorAll("[data-ch]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => { const [i,k] = el.dataset.ch.split(":"); q.charges[+i][k] = el.value; mark(); if(el.tagName==="SELECT" || k==="amt") rerenderKeep(el.id); }));
@@ -1924,6 +1945,8 @@ async function saveQuote(){
   if(body.priceMode === "incl") body.items.forEach(it => { it.rateEx = Math.round(num(it.rate)/(1+gstRate(it.gst)/100)*10000)/10000; });
   { const fm = chargeMode({mode:body.freightMode, direct:body.freightDirect, gst:body.freightGst}, body); body.freightMode = fm; body.freightEx = fm === "direct" ? 0 : fm === "incl" ? Math.round(body.freight/(1+body.freightGst/100)*100)/100 : body.freight; }
   (body.charges||[]).forEach(x => { x.mode = chargeMode(x, body); x.amtEx = x.mode === "direct" ? 0 : x.mode === "incl" ? Math.round(num(x.amt)/(1+gstRate(x.gst)/100)*100)/100 : num(x.amt); });
+  body.qDisc = num(body.qDisc); body.qDiscType = body.qDiscType === "amt" ? "amt" : "pct";
+  { const cc = calc(body); body.qDiscPct = Math.round(cc.qDiscPct * 10000) / 10000; body.qDiscAmt = Math.round(cc.qDisc * 100) / 100; }
   body.grandTotal = calc(body).grand; body.updatedAt = new Date().toISOString(); if(!q.id) body.createdAt = body.updatedAt; if(!body.createdBy && gate.me) body.createdBy = {id:gate.me.id, name:gate.me.name};
   try{
     if(!q.id && state.quotes.some(x => x.number === body.number)){ body.number = nextNumber(); q.number = body.number; }
@@ -2031,12 +2054,16 @@ function watermark(doc, fromPage){
 /* Lakshay 8 Dec 2026: freight / installation sit beside the totals (not in the item table), each shown by its own GST choice */
 function totalLines(q, c, intra){
   const L = [], rs = v => inr(v), more = c.svc.length || c.direct.length;
+  // Pavas 12 Dec 2026: the extra discount on the whole quote is printed on its own line
+  const dLbl = `Discount on the whole quote${c.qDisc ? ` (${c.qDiscPct.toFixed(c.qDiscPct % 1 ? 2 : 0)}%)` : ""}`;
   if(c.incl){
+    if(c.qDisc){ L.push(["Items (incl. GST)", rs(c.grossItems)]); L.push([dLbl, "-" + inr(c.qDisc)]); }
     L.push([more ? "Material total (incl. GST)" : "Total (incl. GST)", rs(c.itemsTotal)]);
     c.svc.forEach(x => { if(x.mode === "incl") L.push([x.name + " (incl. GST)", rs(x.total)]); else { L.push([x.name, rs(x.taxable)]); L.push([`GST on ${x.name.toLowerCase()} (${x.gst}%)`, rs(x.tax)]); } });
     c.direct.forEach(x => L.push([x.name, rs(x.amt)]));
   } else {
-    if(c.svc.length) L.push(["Material total", rs(c.itemsTaxable)]);
+    if(c.qDisc){ L.push(["Items before the discount", rs(c.grossItems)]); L.push([dLbl, "-" + inr(c.qDisc)]); }
+    if(c.svc.length || c.qDisc) L.push(["Material total", rs(c.itemsTaxable)]);
     c.svc.forEach(x => L.push([x.name, rs(x.taxable)]));
     L.push(["Taxable value", rs(c.taxable)], ...(intra ? [["CGST", rs(c.tax/2)],["SGST", rs(c.tax/2)]] : [["IGST", rs(c.tax)]]));
     c.direct.forEach(x => L.push([x.name, rs(x.amt)]));
