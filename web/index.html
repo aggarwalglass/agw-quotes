@@ -866,7 +866,8 @@ function bindGate(){
    Rebuild only the counts and the list, keep the search box as it is. */
 function softRender(){
   const app = $("#app"); if(!app) return render();
-  const fn = state.view==="glass" ? viewGlassOrders : state.view==="sales" ? viewSales : state.view==="rfq" ? viewRfq : null;
+  const fn = state.view==="glass" ? viewGlassOrders : state.view==="sales" ? viewSales : state.view==="rfq" ? viewRfq
+           : state.view==="clients" ? viewClients : state.view==="products" ? viewProducts : null;
   if(!fn) return render();
   const tmp = document.createElement("div"); tmp.innerHTML = fn();
   let swapped = 0;
@@ -1234,7 +1235,7 @@ function viewEdit(){
   <div class="row"><h1>${q.id?"Quote":"New quote"} ${esc(q.number)}</h1><span class="spacer"></span>
     <button class="btn" id="pdf">Download PDF</button>
     <button class="btn primary" id="save" ${db?"":"disabled"}>Save</button></div>
-  <datalist id="units"><option>Nos</option><option>Sq.ft</option><option>Sq.m</option><option>Rft</option><option>Set</option><option>Job</option><option>Kg</option></datalist>
+  <datalist id="units"><option>Nos</option><option>Pcs</option><option>Units</option><option>ft²</option><option>Sq.ft</option><option>SQ.FT./SHEET</option><option>Sheet</option><option>m²</option><option>Sq.m</option><option>RFT</option><option>Rft</option><option>ft</option><option>m</option><option>mm</option><option>cm</option><option>SET</option><option>Set</option><option>PACS</option><option>Pack of 6</option><option>Dozens</option><option>Job</option><option>Kg</option><option>Ton</option><option>L</option><option>Hours</option><option>Days</option><option>10FT/PC</option><option>PCS-10 FT</option><option>Ft per Mtr</option></datalist>
   <datalist id="productList">${state.products.map(p=>`<option value="${esc(p.name)}">${esc([p.code, p.price?"Rs. "+inr(p.price,0):"", p.unit].filter(Boolean).join(" · "))}</option>`).join("")}</datalist>
   <datalist id="clientList">${state.clients.map(x=>`<option value="${esc(x.name)}">${esc(x.company||x.phone||"")}</option>`).join("")}</datalist>
 
@@ -1332,20 +1333,26 @@ function viewEdit(){
 /* ---------- clients ---------- */
 function viewClients(){
   const s = state.search.toLowerCase();
-  const list = state.clients.filter(c => !s || [c.name,c.company,c.phone].join(" ").toLowerCase().includes(s));
+  const own = state.clients.filter(c => !s || [c.name,c.company,c.phone].join(" ").toLowerCase().includes(s));
+  const seenC = new Set(own.map(c => String(c.name||"").trim().toLowerCase()));
+  const list = own.concat(odooClients(state.search, () => { if(state.view==="clients") softRender(); })
+    .filter(c => !seenC.has(String(c.name||"").trim().toLowerCase())).map(c => ({...c, id:"odoo:"+c.name})));
   const count = name => state.quotes.filter(q=>q.client?.name===name).length;
   return `<div class="row"><h1>Clients</h1></div>
-  <p class="note" style="margin:0">Clients are saved automatically when you save a quote. Pick them from the client name box on a new quote.</p>
-  <input class="search" id="search" type="search" placeholder="Search clients" value="${esc(state.search)}">
+  <p class="note" style="margin:0">Clients are saved automatically when you save a quote. Search here to find any client in Odoo as well.</p>
+  <input class="search" id="search" type="search" placeholder="Search clients, in the app and in Odoo" value="${esc(state.search)}">
   <div class="list">${list.length ? list.map(c => `<div class="crow"><div class="qname"><b>${esc(c.name)}</b><span class="qmeta">${esc([c.company,c.phone,c.pin ? c.pin+" "+(c.state||"") : (c.state ? c.state+" (no PIN)" : "no PIN")].filter(Boolean).join(" · "))} · ${count(c.name)} quote${count(c.name)===1?"":"s"}</span></div>
-    <span class="row"><button class="btn" data-quote-for="${esc(c.id)}">New quote</button>${state.confirmClient===c.id?`<button class="btn danger" data-cdel-yes="${esc(c.id)}">Confirm remove</button>`:`<button class="btn ghost danger" data-cdel="${esc(c.id)}">Remove</button>`}</span></div>`).join("") :
-    `<div class="empty">${state.clients.length?"No client matches.":"No clients yet. They appear here after you save your first quote."}</div>`}</div>`;
+    <span class="row"><button class="btn" data-quote-for="${esc(c.id)}">New quote</button>${c._odoo?`<span class="note">in Odoo</span>`:state.confirmClient===c.id?`<button class="btn danger" data-cdel-yes="${esc(c.id)}">Confirm remove</button>`:`<button class="btn ghost danger" data-cdel="${esc(c.id)}">Remove</button>`}</span></div>`).join("") :
+    `<div class="empty">${cLook.busy?"Looking up the client list\u2026":state.clients.length?"No client matches.":"No clients yet. They appear here after you save your first quote."}</div>`}</div>`;
 }
 
 /* ---------- products ---------- */
 function viewProducts(){
   const s = state.search.toLowerCase();
-  const list = state.products.filter(p => !s || [p.name,p.code,p.category,p.hsn].join(" ").toLowerCase().includes(s));
+  const ownP = state.products.filter(p => !s || [p.name,p.code,p.category,p.hsn].join(" ").toLowerCase().includes(s));
+  const seenP = new Set(ownP.map(p => String(p.name||"").trim().toLowerCase()));
+  const list = ownP.concat(odooProducts(state.search, () => { if(state.view==="products") softRender(); })
+    .filter(p => !seenP.has(String(p.name||"").trim().toLowerCase())).map(p => ({...p, id:"odoo:"+p.name})));
   const shown = list.slice(0, 300);
   return `<div class="row"><h1>Products</h1><span class="spacer"></span>
     <label class="btn primary" for="importFile" style="${db?"":"opacity:.5;pointer-events:none"}">Import from Odoo export</label>
@@ -1354,10 +1361,10 @@ function viewProducts(){
   ${productForm()}
   <p class="note" style="margin:0">In Odoo: Sales › Products › list view › select all › Action › Export. Include Name, Internal Reference, Sales Price, Unit of Measure, HSN/SAC Code, Customer Taxes, Sales Description and Product Category, then import the file here. Re-importing updates existing products by Internal Reference (or name).</p>
   ${state.importMsg ? `<div class="banner">${esc(state.importMsg)}</div>` : ""}
-  <input class="search" id="search" type="search" placeholder="Search ${state.products.length} products" value="${esc(state.search)}">
+  <input class="search" id="search" type="search" placeholder="Search ${state.products.length} products, and all of Odoo" value="${esc(state.search)}">
   <div class="list">${shown.length ? shown.map(p => `<div class="crow"><div class="qname"><b>${esc(p.name)}</b><span class="qmeta">${esc([p.code, p.category, p.hsn?"HSN "+p.hsn:"", p.unit, p.gst!=null&&p.gst!==""?p.gst+"% GST":"", p.uses ? "used on "+p.uses+" bill"+(p.uses>1?"s":"") : ""].filter(Boolean).join(" · "))}</span></div>
-    <span class="row"><span class="amt">${p.price?"Rs. "+inr(p.price):""}</span>${state.confirmProduct===p.id?`<button class="btn danger" data-pdel-yes="${esc(p.id)}">Confirm remove</button>`:`<button class="btn ghost danger" data-pdel="${esc(p.id)}">Remove</button>`}</span></div>`).join("")
-    : `<div class="empty">${state.products.length?"No product matches.":"No products yet. Import your Odoo product export to fill this list."}</div>`}
+    <span class="row"><span class="amt">${p.price?"Rs. "+inr(p.price):""}</span>${p._odoo?`<span class="note">in Odoo</span>`:state.confirmProduct===p.id?`<button class="btn danger" data-pdel-yes="${esc(p.id)}">Confirm remove</button>`:`<button class="btn ghost danger" data-pdel="${esc(p.id)}">Remove</button>`}</span></div>`).join("")
+    : `<div class="empty">${pLook.busy?"Looking up the product list\u2026":state.products.length?"No product matches.":"No products yet. Search to find any product in Odoo."}</div>`}
     ${list.length>shown.length?`<div class="empty">Showing 300 of ${list.length}. Search to narrow down.</div>`:""}</div>`;
 }
 const pick = (row, keys) => { for(const k of keys){ const hit = Object.keys(row).find(h => h.trim().toLowerCase()===k); if(hit && row[hit]!=="" && row[hit]!=null) return String(row[hit]).trim(); } return ""; };
@@ -1619,7 +1626,7 @@ function bind(){
   on("newQ","click", () => openQuote(newQuote()));
   on("exportCsv","click", exportCsv);
   document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => { const q = state.quotes.find(x=>x.id===b.dataset.open); if(q) openQuote(clone(q)); }));
-  document.querySelectorAll("[data-quote-for]").forEach(b => b.addEventListener("click", () => { const c = state.clients.find(x=>x.id===b.dataset.quoteFor); const q = newQuote(); if(c) q.client = {name:c.name,company:c.company||"",phone:c.phone||"",email:c.email||"",address:c.address||"",gstin:c.gstin||"",state:c.state||"",pin:c.pin||""}; applyPin(q.client, q); openQuote(q); }));
+  document.querySelectorAll("[data-quote-for]").forEach(b => b.addEventListener("click", () => { const c = state.clients.find(x=>x.id===b.dataset.quoteFor) || cLook.rows.find(x=>("odoo:"+x.name)===b.dataset.quoteFor); const q = newQuote(); if(c) q.client = {name:c.name,company:c.company||"",phone:c.phone||"",email:c.email||"",address:c.address||"",gstin:c.gstin||"",state:c.state||"",pin:c.pin||""}; applyPin(q.client, q); openQuote(q); }));
   document.querySelectorAll("[data-cdel]").forEach(b => b.addEventListener("click", () => { state.confirmClient=b.dataset.cdel; render(); }));
   document.querySelectorAll("[data-cdel-yes]").forEach(b => b.addEventListener("click", async () => { try{ await db.collection("clients").doc(b.dataset.cdelYes).delete(); toast("Client removed"); }catch(e){ toast("Couldn't remove: "+(e.message||e.code)); } state.confirmClient=null; }));
 
@@ -1837,7 +1844,7 @@ function odooClients(qs, onDone){
   glassOp("go_action", {act:"csearch", q}).then(r => {
     if(cLook.busy !== q) return;
     cLook.busy = ""; cLook.q = q;
-    cLook.rows = (r.rows || []).map(x => ({name:x.n, phone:x.p||"", city:x.c||"", gstin:x.g||"", pin:x.z||"", state:x.s||"", address:x.a||"", email:x.e||"", _odoo:true}));
+    cLook.rows = (r.rows || []).map(x => ({name:x.n, phone:x.p||"", city:x.c||"", gstin:x.g||"", pin:x.z||"", state:x.s||"", address:x.a||"", email:x.e||"", company:x.o||"", _odoo:true}));
     onDone && onDone();
   }).catch(e => { if(cLook.busy === q){ cLook.busy = ""; cLook.err = String(e.message||e); onDone && onDone(); } });
   return [];
@@ -1852,7 +1859,7 @@ function odooProducts(qs, onDone){
   glassOp("go_action", {act:"psearch", q}).then(r => {
     if(pLook.busy !== q) return;
     pLook.busy = ""; pLook.q = q;
-    pLook.rows = (r.rows || []).map(x => ({name:x.n, code:x.c||"", price:num(x.r)||0, unit:x.u||"", _odoo:true}));
+    pLook.rows = (r.rows || []).map(x => ({name:x.n, code:x.c||"", price:num(x.r)||0, unit:x.u||"", hsn:x.h||"", gst:num(x.x)||18, _odoo:true}));
     onDone && onDone();
   }).catch(e => { if(pLook.busy === q){ pLook.busy = ""; pLook.err = String(e.message||e); onDone && onDone(); } });
   return [];
