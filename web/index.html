@@ -167,7 +167,13 @@ const DEFAULT_FIRM = {
 
 const blankG = () => ({id:"", name:"", desc:"", rate:"", hsn:"", gst:18});
 const blankC = () => ({id:"", name:"", adj:""});
-const blankP = () => ({name:"", code:"", price:"", unit:"Nos", hsn:"", gst:18, category:""});
+// Pavas 14 Dec 2026: units of measure are Odoo's own, so a quote never shows a unit the office does not use.
+const U_UNITS = "Units", U_SQFT = "ft\u00b2", U_RFT = "RFT", U_SET = "SET";
+const isRftUnit = u => String(u || "").trim().toUpperCase() === "RFT";
+const isSetUnit = u => String(u || "").trim().toUpperCase() === "SET";
+let UOM_LIST = ["Pcs","Sheet","ft\u00b2","ft","SET","Units","RFT","kg","m\u00b2","m","mm","cm","SQ.FT./SHEET","PACS","Pack of 6","Dozens","Ton","L","Hours","Days","10FT/PC","PCS-10 FT","Ft per Mtr","g","km","ml"];
+const uomOptions = () => UOM_LIST.map(u => `<option>${esc(u)}</option>`).join("");
+const blankP = () => ({name:"", code:"", price:"", unit:U_UNITS, hsn:"", gst:18, category:""});
 // Pavas 7 Dec 2026: GST is always charged; each item can have its own rate, 18% by default.
 const GST_RATES = [5, 12, 18, 28, 40];
 const noGst = v => v!==undefined && v!==null && v!=="" && num(v)===0; // old items marked "No GST": amount is GST included
@@ -276,7 +282,7 @@ function nextNumber(){
   let max = num(state.lastNo); state.quotes.forEach(q => { if((q.number||"").startsWith(p)){ const m = q.number.slice(p.length).match(/(\d+)/); if(m) max = Math.max(max, parseInt(m[1],10)); }});
   return p + String(max+1).padStart(3,"0");
 }
-const blankItem = () => ({name:"", desc:"", hsn:"", qty:1, unit:"Nos", rate:0, disc:0, gst:18});
+const blankItem = () => ({name:"", desc:"", hsn:"", qty:1, unit:U_UNITS, rate:0, disc:0, gst:18});
 /* quote number with revision (R1, R2 ...) for PDFs and lists */
 const qNo = q => String(q.number||"") + (num(q.rev) ? ` (R${num(q.rev)})` : "");
 const qFile = q => String(q.number||"").replace(/[\/\\]+/g,"-") + (num(q.rev) ? `-R${num(q.rev)}` : "");
@@ -313,11 +319,11 @@ function bxPrice(m){
   const unit = (m.wu||"FT").toLowerCase();
   const r = (P.rft||[]).find(x=>x.system===m.sys);
   if(r){ const len = toMm(m.w,m.wu)/304.8; if(!len) return {err:"Enter the running length."};
-    return {name:r.desc, rate:r.rate, qty:Math.round(len*(num(m.qty)||1)*100)/100, unit:"Rft", text:`${m.w} ${unit} running length`, priced:`Rs. ${inr(r.rate,0)} per running ft`}; }
+    return {name:r.desc, rate:r.rate, qty:Math.round(len*(num(m.qty)||1)*100)/100, unit:U_RFT, text:`${m.w} ${unit} running length`, priced:`Rs. ${inr(r.rate,0)} per running ft`}; }
   const acc = (P.acc||[]).filter(a=>a.system===m.sys);
   if(acc.length){ let a = acc[0];
     if(acc.length>1){ const mm = toMm(m.w, m.wu||"MM"); if(!mm) return {err:"Enter the handle length (450, 600 or 900 mm)."}; const sorted=[...acc].sort((x,y)=>x.size-y.size); a = sorted.find(x=>x.size>=mm-0.5); if(!a) return {err:`Handles go up to ${sorted[sorted.length-1].size} mm.`}; }
-    return {name:a.desc, rate:a.mrp, qty:num(m.qty)||1, unit:"Nos", text:a.option, priced:a.option}; }
+    return {name:a.desc, rate:a.mrp, qty:num(m.qty)||1, unit:U_UNITS, text:a.option, priced:a.option}; }
   const S = (P.systems||[]).find(s=>s.name===m.sys); if(!S) return {err:"This system is not on the price list."};
   const wft = toMm(m.w,m.wu)/304.8; if(!wft) return {err:"Enter the width."};
   const hBlank = String(m.h??"").trim()==="";
@@ -328,14 +334,14 @@ function bxPrice(m){
   if(H==null) return {err:`Height is above the price list (up to ${hs[hs.length-1]} ft). Price this size by hand.`};
   const c = S.cells.find(x=>x.w===W && x.h===H); if(!c) return {err:"No price for this size."};
   const hText = hBlank ? `${ft1(hft)} ft (standard height)` : `${m.h} ${(m.hu||"FT").toLowerCase()}`;
-  return {name:S.desc, rate:c.p, qty:num(m.qty)||1, unit:"Set", text:`${m.w} ${unit} W x ${hText} H`, priced:`W upto ${W} ft x H upto ${H} ft`, special:!!c.s};
+  return {name:S.desc, rate:c.p, qty:num(m.qty)||1, unit:U_SET, text:`${m.w} ${unit} W x ${hText} H`, priced:`W upto ${W} ft x H upto ${H} ft`, special:!!c.s};
 }
 const slim = s => String(s||"").replace(/Blandox Altius profile/gi,"slim profile").replace(/\s*\(Blandox[^)]*\)/gi,"").replace(/Blandox\s*/gi,"").replace(/\s+/g," ").trim();
 function colourOf(m){ return state.colours.find(c=>c.name===m.colour) || null; }
 function bxArea(m){ const P = state.prices; const wft = toMm(m.w,m.wu)/304.8; const hBlank = String(m.h??"").trim()===""; const hft = hBlank ? num(P.defaultHeightFt) : toMm(m.h,m.hu)/304.8; return Math.round(wft*hft*(num(m.qty)||1)*100)/100; }
 function bxQuote(m){
   const r = bxPrice(m); if(r.err) return r;
-  const col = colourOf(m), adj = col ? num(col.adj) : 0, isSys = r.unit==="Set";
+  const col = colourOf(m), adj = col ? num(col.adj) : 0, isSys = r.unit===U_SET;
   const out = {...r, name:slim(r.name), rate: isSys && adj ? Math.round(r.rate*(1+adj/100)/50)*50 : r.rate, colour: col ? col.name : ((state.prices && state.prices.finish) || "Brush Gold"), adj: isSys ? adj : 0};
   if(isSys && (m.parts||[]).length){
     const P = state.prices, n = num(m.qty)||1, parts = m.parts;
@@ -379,12 +385,12 @@ function bxAddons(m){
     const v = add[G.key] || {};
     if(G.kind === "acc"){ const q = num(v.q); if(!q) continue;
       const row = G.opts.find(o => o.option === v.opt) || G.opts[0];
-      lines.push({key:G.key, label:cleanLabel(row.desc || row.option), qty:q, unit:"Nos", rate:num(row.mrp), amt:Math.round(q*num(row.mrp))}); }
+      lines.push({key:G.key, label:cleanLabel(row.desc || row.option), qty:q, unit:U_UNITS, rate:num(row.mrp), amt:Math.round(q*num(row.mrp))}); }
     else { const ft = Math.round(num(v.ft)*100)/100; if(!ft) continue;
-      lines.push({key:G.key, label:cleanLabel(G.row.desc || G.row.system), qty:ft, unit:"rft", rate:num(G.row.rate), amt:Math.round(ft*num(G.row.rate))}); }
+      lines.push({key:G.key, label:cleanLabel(G.row.desc || G.row.system), qty:ft, unit:U_RFT, rate:num(G.row.rate), amt:Math.round(ft*num(G.row.rate))}); }
   }
   (m.extras || []).forEach((x, i) => { const q = num(x.q) || (String(x.name||"").trim() && num(x.rate) ? 1 : 0), rate = num(x.rate); if(!q || !rate) return;
-    lines.push({key:"X:" + i, label:String(x.name||"").trim() || "Other hardware", qty:q, unit:"Nos", rate, amt:Math.round(q*rate)}); });
+    lines.push({key:"X:" + i, label:String(x.name||"").trim() || "Other hardware", qty:q, unit:U_UNITS, rate, amt:Math.round(q*rate)}); });
   return {lines, amt: lines.reduce((a,l) => a + l.amt, 0)};
 }
 function bxExtrasHtml(m){ const xs = m.extras || [];
@@ -469,7 +475,7 @@ function bxComboQuote(m){
   const A = bxAddons(m), col = colourOf(m);
   const unitsTotal = out.reduce((a,x) => a + x.total, 0), profileTotal = out.reduce((a,x) => a + (x.r.profileRate ?? x.r.rate)*x.n, 0);
   const rate = unitsTotal + A.amt;
-  return {combo:true, units:out, addons: A.lines.length ? A : null, rate, profileRate: profileTotal, qty: num(m.comboQty) || 1, unit:"Set", colour: col ? col.name : ((state.prices && state.prices.finish) || "Brush Gold")};
+  return {combo:true, units:out, addons: A.lines.length ? A : null, rate, profileRate: profileTotal, qty: num(m.comboQty) || 1, unit:U_SET, colour: col ? col.name : ((state.prices && state.prices.finish) || "Brush Gold")};
 }
 function comboLayout(units){ // columns left to right; "above" stacks a unit on top of the previous column
   const cols = [];
@@ -486,10 +492,10 @@ function bxComboItems(m){ const r = bxComboQuote(m); if(r.err) return null;
   const title = String(m.title||"").trim() || Object.entries(counts).map(([k,n]) => `${n} ${k}${n>1 && !/s$/.test(k) ? "s" : ""}`).join(" + ");
   const uTxt = r.units.map(x => { const g = x.r.glass ? " – " + x.r.glass.lines.map(l => l.desc ? `${l.glass} (${l.desc})` : l.glass).join(" + ") : "";
     return `${x.i+1}) ${unitName(x.u, x.i)}: ${x.n > 1 ? x.n + " × " : ""}${slim(x.u.sys).toLowerCase()} ${x.u.w} x ${String(x.u.h??"").trim()==="" ? "std" : x.u.h} ${String(x.u.wu||"inch").toLowerCase()}${g}`; }).join("; ");
-  const A = r.addons, addTxt = A ? " Includes: " + A.lines.map(l => l.unit === "rft" ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " × " : ""}${l.label}`).join(", ") + "." : "";
+  const A = r.addons, addTxt = A ? " Includes: " + A.lines.map(l => isRftUnit(l.unit) ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " × " : ""}${l.label}`).join(", ") + "." : "";
   const desc = `Overall size: ${toU(L.wmm)} x ${toU(L.hmm)} ${String(wu).toLowerCase()}. Colour: ${r.colour}. Units: ${uTxt}.${addTxt}`;
   const units = r.units.map(x => ({label: unitName(x.u, x.i), system:x.u.sys, width:x.u.w, widthUnit:x.u.wu, height:x.u.h, heightUnit:x.u.hu, qty:x.n, place:x.i===0 ? "side" : x.u.place, vdiv:divCounts(x.u).v, hdiv:divCounts(x.u).h, defH: num((state.prices||{}).defaultHeightFt) || 10, glass: x.r.glass ? x.r.glass.lines : [], rate:x.r.rate, total:x.total}));
-  return [{name: `${brand} slim profile combination: ${title}`, desc, hsn:"", qty:r.qty, unit:"Set", rate:r.rate, disc:0, gst:18,
+  return [{name: `${brand} slim profile combination: ${title}`, desc, hsn:"", qty:r.qty, unit:U_SET, rate:r.rate, disc:0, gst:18,
     slim:{combo:true, system:"COMBINATION", width:String(toU(L.wmm)), widthUnit:wu, height:String(toU(L.hmm)), heightUnit:wu, colour:r.colour, room:String(m.room||"").trim(), range:m.range || "imported", units, addons: A ? A.lines : [], photo: m.photo || null, profileRate:r.profileRate, glass:[]}}];
 }
 function bxComboOutHtml(m, r){
@@ -591,9 +597,9 @@ function bxGlassHtml(m){ const parts = m.parts||[], hu = (m.hu||"FT").toLowerCas
 function bxItems(m){ const r = bxQuote(m); if(r.err) return null;
   const G = r.glass;
   const glassTxt = G ? `Glass in ${G.lines.length} part${G.lines.length>1?"s":""}: ` + G.lines.map(l => `${l.glass}${l.desc ? ` (${l.desc})` : ""}`).join("; ") + "." + (G.divAmt ? " Divider strip between parts." : "") : "";
-  const A = r.addons, addTxt = A ? "Includes: " + A.lines.map(l => l.unit === "rft" ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " × " : ""}${l.label}`).join(", ") + "." : "";
-  const dc = divCounts(m), layTxt = r.unit==="Set" && (dc.v || dc.h) ? "Layout: " + [dc.v ? `${dc.v} vertical divider${dc.v>1?"s":""} in each panel` : "", dc.h ? `${dc.h} horizontal divider${dc.h>1?"s":""}` : ""].filter(Boolean).join(", ") + "." : "";
-  const desc = [r.unit==="Set" ? `Size: ${r.text}.` : r.unit==="Rft" ? `Length: ${r.text}.` : "", `Colour: ${r.colour}.`, r.unit==="Set" ? (G ? glassTxt : "Glass not included.") : "", layTxt, addTxt].filter(Boolean).join(" ");
+  const A = r.addons, addTxt = A ? "Includes: " + A.lines.map(l => isRftUnit(l.unit) ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " × " : ""}${l.label}`).join(", ") + "." : "";
+  const dc = divCounts(m), layTxt = r.unit===U_SET && (dc.v || dc.h) ? "Layout: " + [dc.v ? `${dc.v} vertical divider${dc.v>1?"s":""} in each panel` : "", dc.h ? `${dc.h} horizontal divider${dc.h>1?"s":""}` : ""].filter(Boolean).join(", ") + "." : "";
+  const desc = [r.unit===U_SET ? `Size: ${r.text}.` : r.unit===U_RFT ? `Length: ${r.text}.` : "", `Colour: ${r.colour}.`, r.unit===U_SET ? (G ? glassTxt : "Glass not included.") : "", layTxt, addTxt].filter(Boolean).join(" ");
   const brand = rangeBrand(m.range);
   return [{name: brand + " " + (G ? r.name + " with glass" : r.name), desc, hsn:"", qty:r.qty, unit:r.unit, rate:r.rate, disc:0, gst:18, slim:{system:m.sys, width:m.w, widthUnit:m.wu, height:m.h, heightUnit:m.hu, colour:r.colour, priced:r.priced, special:!!r.special, room: String(m.room||"").trim(), range: m.range || "imported", defH: num((state.prices||{}).defaultHeightFt) || 10, profileRate: r.profileRate ?? r.rate, addons: A ? A.lines : [], vdiv: divCounts(m).v, hdiv: divCounts(m).h, photo: m.photo || null, glass: G ? G.lines : [], dividerRft: G ? G.divLen : 0, dividerAmt: G ? G.divAmt : 0}}];
 }
@@ -635,7 +641,7 @@ function bxEditor(){ const m = state.bx;
 }
 function bxOutHtml(m, r){
   if(r.err) return `<div class="row bx-out"><span class="${m.sys?"bx-err":"note"}">${esc(r.err)}</span></div>`;
-  return `<div class="row bx-out"><span style="min-width:0">${esc(r.name)}<br><span class="note">${esc(rangeLabel(m.range))} · ${esc(r.text)}${r.unit==="Set" ? " · priced as "+esc(r.priced) : ""} · ${esc(r.colour)}${r.adj ? ` (${r.adj>0?"+":""}${r.adj}%)` : ""}</span></span><span class="spacer"></span><b>Rs. ${inr(r.profileRate ?? r.rate,0)}${r.unit==="Rft" ? " / rft" : ""}</b></div>
+  return `<div class="row bx-out"><span style="min-width:0">${esc(r.name)}<br><span class="note">${esc(rangeLabel(m.range))} · ${esc(r.text)}${r.unit===U_SET ? " · priced as "+esc(r.priced) : ""} · ${esc(r.colour)}${r.adj ? ` (${r.adj>0?"+":""}${r.adj}%)` : ""}</span></span><span class="spacer"></span><b>Rs. ${inr(r.profileRate ?? r.rate,0)}${r.unit===U_RFT ? " / rft" : ""}</b></div>
   ${r.glass ? r.glass.lines.map((l,i)=>`<div class="row bx-out"><span class="note" style="min-width:0">Part ${i+1}: ${esc(l.glass)}${l.desc ? " ("+esc(l.desc)+")" : ""} · ${inr(l.area)} sq ft × Rs. ${inr(l.rate,0)}</span><span class="spacer"></span><span>Rs. ${inr(l.amt,0)}</span></div>`).join("") + (r.glass.divAmt ? `<div class="row bx-out"><span class="note">Divider strips ${inr(r.glass.divLen)} rft × Rs. ${inr(r.glass.divRate,0)}</span><span class="spacer"></span><span>Rs. ${inr(r.glass.divAmt,0)}</span></div>` : "") : ""}
   ${r.addons ? r.addons.lines.map(l => `<div class="row bx-out"><span class="note" style="min-width:0">${esc(l.label)} · ${qtyTxt(l.qty)} ${l.unit} × Rs. ${inr(l.rate,0)}</span><span class="spacer"></span><span>Rs. ${inr(l.amt,0)}</span></div>`).join("") : ""}
   ${r.glass || r.addons ? `<div class="row bx-out"><span>Price per set (${["profile", r.glass ? "glass" : "", r.addons ? "add-ons" : ""].filter(Boolean).join(" + ")})</span><span class="spacer"></span><b>Rs. ${inr(r.rate,0)}</b></div>` + (num(m.qty)>1 ? `<div class="row bx-out"><span class="note">× ${num(m.qty)} sets</span><span class="spacer"></span><b>Rs. ${inr(r.rate*num(m.qty),0)}</b></div>` : "") : ""}
@@ -676,7 +682,7 @@ function productForm(){ const f = state.pForm;
    <label class="f">HSN<input id="p-hsn" inputmode="numeric" value="${esc(f.hsn)}"></label>
    <label class="f">GST<select id="p-gst">${gstOpts(f.gst)}</select></label>
    <label class="f">Category<input id="p-cat" value="${esc(f.category)}"></label>
-  </div><datalist id="units2"><option>Nos</option><option>Sq.ft</option><option>Sq.m</option><option>Rft</option><option>Set</option><option>Kg</option></datalist>
+  </div><datalist id="units2">${uomOptions()}</datalist>
   <div class="row" style="margin-top:10px"><button class="btn primary" id="pSave" ${db?"":"disabled"}>Add product</button></div></section>`;
 }
 function bxPanelProducts(){ const P = state.priceDocs.imported;
@@ -817,7 +823,7 @@ async function tryLogin(){
   }catch(e){ gate.msg = e.message; if(gate.state !== "pending") gate.state = "login"; }
   gate.busy = false; render();
 }
-function openApp(){ gate.state = "ok"; render(); if(!state.dataStarted){ state.dataStarted = true; startData(); loadOdooFirm(); } doSync(); }
+function openApp(){ gate.state = "ok"; render(); if(!state.dataStarted){ state.dataStarted = true; startData(); loadOdooFirm(); loadOdooUoms(); } doSync(); }
 function viewLock(){
   const g = gate, box = inner => `<section class="panel" style="max-width:440px;margin:40px auto"><h1 style="margin-top:0">AGW Quote Maker</h1>${inner}</section>`;
   if(g.state === "checking") return box(`<p class="note">Starting…</p>`);
@@ -1250,7 +1256,7 @@ function viewEdit(){
   <div class="row"><h1>${q.id?"Quote":"New quote"} ${esc(q.number)}</h1><span class="spacer"></span>
     <button class="btn" id="pdf">Download PDF</button>
     <button class="btn primary" id="save" ${db?"":"disabled"}>Save</button></div>
-  <datalist id="units"><option>Nos</option><option>Pcs</option><option>Units</option><option>ft²</option><option>Sq.ft</option><option>SQ.FT./SHEET</option><option>Sheet</option><option>m²</option><option>Sq.m</option><option>RFT</option><option>Rft</option><option>ft</option><option>m</option><option>mm</option><option>cm</option><option>SET</option><option>Set</option><option>PACS</option><option>Pack of 6</option><option>Dozens</option><option>Job</option><option>Kg</option><option>Ton</option><option>L</option><option>Hours</option><option>Days</option><option>10FT/PC</option><option>PCS-10 FT</option><option>Ft per Mtr</option></datalist>
+  <datalist id="units">${uomOptions()}</datalist>
   <datalist id="productList">${state.products.map(p=>`<option value="${esc(p.name)}">${esc([p.code, p.price?"Rs. "+inr(p.price,0):"", p.unit].filter(Boolean).join(" · "))}</option>`).join("")}</datalist>
   <datalist id="clientList">${state.clients.map(x=>`<option value="${esc(x.name)}">${esc(x.company||x.phone||"")}</option>`).join("")}</datalist>
 
@@ -1409,7 +1415,7 @@ async function importProducts(file){
       const taxes = pick(r,["customer taxes","taxes","taxes_id","sales taxes"]);
       const m = taxes.match(/(\d+(?:\.\d+)?)\s*%/) || taxes.match(/gst\s*(\d+)/i);
       items.push({ name, code, price: num(pick(r,["sales price","list_price","price","unit price"]).replace(/[^\d.\-]/g,"")),
-        unit: pick(r,["unit of measure","uom","uom_id","sales unit","unit"]) || "Nos",
+        unit: pick(r,["unit of measure","uom","uom_id","sales unit","unit"]) || U_UNITS,
         hsn: pick(r,["hsn/sac code","hsn code","hsn/sac","l10n_in_hsn_code","hsn"]),
         gst: gstRate(m ? m[1] : 18), desc: pick(r,["sales description","description_sale","description"]),
         category: pick(r,["product category","category","categ_id"]) });
@@ -1660,7 +1666,7 @@ function bind(){
     [["p-name","name"],["p-code","code"],["p-price","price"],["p-unit","unit"],["p-hsn","hsn"],["p-cat","category"]].forEach(([id,k]) => on(id,"input", e => { f[k] = e.target.value; }));
     on("p-gst","change", e => { f.gst = e.target.value; });
     on("pSave","click", async () => { const name = f.name.trim(); if(!name){ toast("Enter the product name"); $("#p-name")?.focus(); return; }
-      try{ await db.collection("products").doc(slug(f.code.trim() || name)).set({name, code:f.code.trim(), price:num(f.price), unit:f.unit.trim()||"Nos", hsn:f.hsn.trim(), gst:num(f.gst), desc:"", category:f.category.trim()}); state.pForm = blankP(); render(); toast("Product added"); }
+      try{ await db.collection("products").doc(slug(f.code.trim() || name)).set({name, code:f.code.trim(), price:num(f.price), unit:f.unit.trim()||U_UNITS, hsn:f.hsn.trim(), gst:num(f.gst), desc:"", category:f.category.trim()}); state.pForm = blankP(); render(); toast("Product added"); }
       catch(e){ toast("Couldn't add: "+(e.message||e.code)); } });
   }
   if(state.view==="options"){ const gf = state.gForm, cf = state.cForm;
@@ -1712,8 +1718,8 @@ function bind(){
   document.querySelectorAll(".item [data-k]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => {
     const i = +el.closest(".item").dataset.i, k = el.dataset.k; q.items[i][k] = el.value; mark();
     if(k==="rate" || k==="qty" || k==="disc" || k==="name") delete q.items[i].incl;
-    if(k==="name"){ const lw = el.value.trim().toLowerCase(); const p = state.products.find(x => String(x.name||"").toLowerCase()===lw) || pLook.rows.find(x => String(x.name||"").toLowerCase()===lw); if(p){ Object.assign(q.items[i], {rate:p.price||0, unit:p.unit||"Nos", hsn:p.hsn||"", gst:gstRate(p.gst), desc:q.items[i].desc||p.desc||""}); rerenderKeep(el.id); return; } }
-    if(k==="w" || k==="h" || k==="pcs"){ const it = q.items[i], a = itArea(it); if(a){ it.qty = a; if(!it.unit || /^(nos|sq\.?\s?ft)$/i.test(it.unit)) it.unit = "Sq.ft"; delete it.incl; } rerenderKeep(el.id); return; }
+    if(k==="name"){ const lw = el.value.trim().toLowerCase(); const p = state.products.find(x => String(x.name||"").toLowerCase()===lw) || pLook.rows.find(x => String(x.name||"").toLowerCase()===lw); if(p){ Object.assign(q.items[i], {rate:p.price||0, unit:p.unit||U_UNITS, hsn:p.hsn||"", gst:gstRate(p.gst), desc:q.items[i].desc||p.desc||""}); rerenderKeep(el.id); return; } }
+    if(k==="w" || k==="h" || k==="pcs"){ const it = q.items[i], a = itArea(it); if(a){ it.qty = a; if(!it.unit || /^(nos|units|sq\.?\s?ft|ft\u00b2)$/i.test(it.unit)) it.unit = U_SQFT; delete it.incl; } rerenderKeep(el.id); return; }
     if(numericKeys.includes(k)) rerenderKeep(el.id);
   }));
   document.querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", () => { q.items.splice(+b.dataset.rm,1); if(!q.items.length) q.items.push(blankItem()); state.dirty=true; render(); }));
@@ -2171,15 +2177,15 @@ function pxCard(doc, x, no, y0, gOn){
     field("UNITS", (s.units||[]).map((u,i) => `${u.label}: ${u.qty > 1 ? u.qty + " x " : ""}${u.width} x ${String(u.height??"").trim()==="" ? "std" : u.height}`).join(", "));
     const gs = [...new Set((s.units||[]).flatMap(u => (u.glass||[]).map(l => l.desc ? `${l.glass} - ${l.desc}` : l.glass)))];
     field("PROFILE", colour); field("GLASS", gs.length ? gs.join(", ") : "Glass not included");
-    if(Array.isArray(s.addons) && s.addons.length) field("HARDWARE", s.addons.map(l => l.unit === "rft" ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " x " : ""}${l.label}`).join(", "));
+    if(Array.isArray(s.addons) && s.addons.length) field("HARDWARE", s.addons.map(l => isRftUnit(l.unit) ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " x " : ""}${l.label}`).join(", "));
     if(s.room) field("ROOM / AREA", s.room);
   } else {
-  field("QUANTITY", it.unit==="Set" || !it.unit ? `${num(it.qty)} identical set${num(it.qty)>1?"s":""}` : `${num(it.qty)} ${it.unit}`);
+  field("QUANTITY", isSetUnit(it.unit) || !it.unit ? `${num(it.qty)} identical set${num(it.qty)>1?"s":""}` : `${num(it.qty)} ${it.unit}`);
   field("PROFILE", colour);
   const gl = Array.isArray(s.glass) && s.glass.length ? s.glass.map((l,i) => `${s.glass.length>1 ? (i+1)+". " : ""}${l.glass}${l.desc ? " - "+l.desc : ""}`) : ["Glass not included"];
   field("GLASS", gl);
   { const dc = divCounts(s); if(dc.v || dc.h) field("LAYOUT", [dc.v ? `${dc.v} vertical divider${dc.v>1?"s":""} per panel` : "", dc.h ? `${dc.h} horizontal` : ""].filter(Boolean).join(", ") + (s.photo && s.photo.data ? " (photo on drawing sheet)" : "")); else if(s.photo && s.photo.data) field("LAYOUT", "As per photo on drawing sheet"); }
-  if(Array.isArray(s.addons) && s.addons.length) field("ADD-ONS", s.addons.map(l => l.unit === "rft" ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " x " : ""}${l.label}`).join(", "));
+  if(Array.isArray(s.addons) && s.addons.length) field("ADD-ONS", s.addons.map(l => isRftUnit(l.unit) ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " x " : ""}${l.label}`).join(", "));
   if(s.room) field("ROOM / AREA", s.room);
   }
   const py = y0 + ch - 20;
@@ -2356,7 +2362,7 @@ function buildPremium(doc, q, f, c){
   pxCover(doc, q, f, slims.length);
   const kinds = ["cover"];
   if(slims.length){
-    const sets = slims.reduce((a,x)=>a+(x.it.unit==="Set"||!x.it.unit ? num(x.it.qty) : 0),0);
+    const sets = slims.reduce((a,x)=>a+(isSetUnit(x.it.unit)||!x.it.unit ? num(x.it.qty) : 0),0);
     for(let k=0;k<slims.length;k+=2){
       doc.addPage("a4","portrait"); kinds.push("sheet");
       pxHeader(doc, q, f, "PRODUCT DETAILS");
@@ -2463,8 +2469,8 @@ async function exportCsv(){
   const cell = v => `"${String(v??"").replace(/"/g,'""')}"`;
   const rows = [["Order Reference","Order Date","Validity","Status","Customer","Customer Company","Customer Phone","Customer GSTIN","Customer State","Product","Description","HSN","Quantity","Unit","Unit Price","Discount (%)","Taxes","Subtotal"]];
   state.quotes.forEach(q => { const c = calc(q); (q.items||[]).forEach((it,i) => rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,it.name,it.desc,it.hsn,num(it.qty),it.unit,num(it.rate),num(it.disc),`GST ${num(it.gst)}%`,c.rows[i].taxable.toFixed(2)]));
-    if(num(q.freight)) rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,"Freight","","",1,"Job",num(q.freight),0,`GST ${num(q.freightGst)}%`,num(q.freight).toFixed(2)]);
-    (q.charges||[]).filter(x=>num(x.amt)).forEach(x => rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,x.name||"Other charge","","",1,"Job",num(x.amt),0,`GST ${num(x.gst)}%`,num(x.amt).toFixed(2)])); });
+    if(num(q.freight)) rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,"Freight","","",1,U_UNITS,num(q.freight),0,`GST ${num(q.freightGst)}%`,num(q.freight).toFixed(2)]);
+    (q.charges||[]).filter(x=>num(x.amt)).forEach(x => rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,x.name||"Other charge","","",1,U_UNITS,num(x.amt),0,`GST ${num(x.gst)}%`,num(x.amt).toFixed(2)])); });
   const csv = "﻿" + rows.map(r => r.map(cell).join(",")).join("\r\n");
   try{ await saveFile(`AGW quotes ${today()}.csv`, new Blob([csv],{type:"text/csv"})); }
   catch(e){ if(e && e.code!=="declined" && e.code!=="cancelled") toast("CSV not saved: "+(e.message||e.code)); }
@@ -2504,6 +2510,12 @@ render();
 const ODOO_FIRM_KEYS = ["name", "gstin", "address", "state", "phone", "email"];
 let odooFirm = null;
 function applyOdooFirm(){ if(odooFirm) Object.assign(state.firm, odooFirm); }
+function loadOdooUoms(){
+  glassOp("go_action", {act:"uoms"}).then(r => {
+    const rows = (r && r.rows) || [];
+    if(rows.length){ UOM_LIST = rows; render(); }
+  }).catch(() => {});
+}
 function loadOdooFirm(){
   glassOp("go_action", {act:"firm"}).then(r => {
     if(!r || !r.firm) return;
