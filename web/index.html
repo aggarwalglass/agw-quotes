@@ -1151,7 +1151,7 @@ function goDetail(o){
   return `<div class="detail">
     ${GM ? `<div class="banner ok" style="margin:0 0 10px">${esc(GM.text)}</div>` : ""}
     ${actHtml}
-    <div class="note" style="margin:0 0 6px">${esc([o.vendor ? "Vendor: " + o.vendor : "", o.so ? "Order: " + o.so : "", o.lot ? "Lot: " + o.lot : "", o.pending ? o.pending + " pcs pending" : "", o.piConf ? "PI confirmed " + fmtDate(o.piConf) : o.pi ? "Vendor PI received - not confirmed yet" : ""].filter(Boolean).join(" · "))}</div>
+    <div class="note" style="margin:0 0 6px">${esc([o.vendor ? "Vendor: " + o.vendor : "", o.so ? "Order: " + o.so : "", o.lot ? "Lot: " + o.lot : "", o.pending ? o.pending + " pcs pending" : "", o.piNo ? "Vendor PI no. " + o.piNo : "", o.piConf ? "PI confirmed " + fmtDate(o.piConf) : o.pi ? "Vendor PI received - not confirmed yet" : ""].filter(Boolean).join(" · "))}</div>
     ${o.note ? `<div class="note" style="white-space:pre-line;margin:0 0 6px">${esc(o.note)}</div>` : ""}
     ${Array.isArray(P) ? (P.length ? `<div style="overflow-x:auto"><table class="dt"><thead><tr><th>Window</th><th>Glass</th><th class="num">W × H (mm)</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Pending</th></tr></thead><tbody>${P.map(p => `
       <tr><td>${esc(p.win || "")}${p.rem ? `<div class="qmeta">${esc(p.rem)}</div>` : ""}</td><td>${esc(p.g || "")}</td><td class="num">${p.w} × ${p.h}</td><td class="num">${p.q}</td>
