@@ -1121,18 +1121,32 @@ function goDetail(o){
   // Pavas 11 Dec 2026: any glass team member can mark glass received on any placed order (TOSTEM too); the other actions stay for their own non-TOSTEM orders.
   const canRcv = o.id && ["Ordered","Part received"].includes(o.state) && (o.pieces||[]).some(p => p.pend > 0);
   const rcvBtn = canRcv ? `<button class="btn" data-ga="receive" data-gid="${o.id}" type="button">📦 Mark received</button>` : "";
-  const actHtml = GA && GA.kind === "receive" && canRcv ? rcvHtml : !canAct ? (rcvBtn ? `<div class="row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">${rcvBtn}</div>` : "") : GA && GA.kind === "move" ? moveHtml : GA && GA.kind === "revise" ? `<div style="margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
+  // Lakshay 16 Dec 2026: the glass team corrects a saved receipt (good / defective per piece) until the client invoice of the order is made (Odoo checks).
+  const RSN = [["","-"],["broken","Broken"],["wrong_size","Wrong size"],["defect","Defect in glass"],["other","Other"]];
+  const edHtml = GA && GA.kind === "editrcv" && o.rcvEdit ? `<div style="margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
+      <b>Edit receipt</b>
+      <div class="note" style="margin-top:6px">Change how many pieces came good or defective. Pieces you lower go back to pending. Defective pieces stay pending until good ones come.</div>
+      <div style="overflow-x:auto"><table class="dt"><thead><tr><th>Window</th><th>Glass</th><th class="num">W × H</th><th class="num">Qty</th><th class="num">Good</th><th class="num">Defective</th><th>Defect</th></tr></thead><tbody>${(o.pieces||[]).filter(p => p.ok > 0 || p.bad > 0).map(p => {
+        const v = (GA.ed || {})[p.id] || {};
+        return `<tr><td>${esc(p.win||"")}</td><td>${esc(p.g||"")}</td><td class="num">${p.w} × ${p.h}</td><td class="num">${p.q}</td>
+        <td class="num"><input class="ge-ok" data-lid="${p.id}" data-q="${p.q}" data-ok0="${p.ok}" data-bad0="${p.bad}" data-rs0="${esc(p.rs||"")}" type="text" inputmode="numeric" autocomplete="off" value="${esc(v.ok != null ? v.ok : String(p.ok))}" style="width:58px;text-align:right"></td>
+        <td class="num"><input class="ge-bad" data-lid="${p.id}" type="text" inputmode="numeric" autocomplete="off" value="${esc(v.bad != null ? v.bad : String(p.bad))}" style="width:58px;text-align:right"></td>
+        <td><select class="ge-rs" data-lid="${p.id}" style="width:auto">${RSN.map(([k,t]) => `<option value="${k}" ${(v.rs != null ? v.rs : (p.rs||""))===k ? "selected" : ""}>${t}</option>`).join("")}</select></td></tr>`; }).join("") || `<tr><td colspan="7" class="note">No pieces received yet.</td></tr>`}</tbody></table></div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn" id="ge-send" type="button">${GA.busy ? "Saving…" : "Save changes"}</button><button class="btn ghost" id="ga-x" type="button">Close</button></div></div>` : "";
+  const edBtn = o.rcvEdit ? `<button class="btn" data-ga="editrcv" data-gid="${o.id}" type="button">✏️ Edit receipt</button>` : "";
+  const lockNote = o.rcvLock ? `<div class="note" style="margin:0 0 8px">${esc(o.rcvLock)}</div>` : "";
+  const actHtml = lockNote + (edHtml ? edHtml : GA && GA.kind === "receive" && canRcv ? rcvHtml : !canAct ? ((rcvBtn || edBtn) ? `<div class="row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">${rcvBtn}${edBtn}</div>` : "") : GA && GA.kind === "move" ? moveHtml : GA && GA.kind === "revise" ? `<div style="margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface,#fff)">
       <b>Send revised order to the vendor</b>
       <label class="f" style="margin-top:8px">Revised sheet (photo, PDF or Excel)<input id="ga-file" type="file" multiple accept="image/*,.pdf,.xls,.xlsx,.csv"></label>
       <label class="f" style="margin-top:8px">What changed<textarea id="ga-note" rows="2" placeholder="e.g. W5 cancelled, W2 size changed">${esc(GA.note||"")}</textarea></label>
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="ga-send" type="button">${GA.busy ? "Sending…" : "Send revision"}</button><button class="btn ghost" id="ga-x" type="button">Close</button></div></div>`
     : `<div class="row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">
-      ${rcvBtn}
+      ${rcvBtn}${edBtn}
       ${o.piNew ? `<button class="btn" data-ga="confirm_pi" data-gid="${o.id}" type="button">✔ Confirm PI to vendor</button>` : ""}
       ${o.state !== "On hold" ? `<button class="btn" data-ga="hold" data-gid="${o.id}" type="button">⏸ Hold</button>` : `<button class="btn" data-ga="release" data-gid="${o.id}" type="button">▶ Release hold</button>`}
       ${o.state !== "On hold" ? `<button class="btn" data-ga="revise" data-gid="${o.id}" type="button">✏️ Send revision</button>` : ""}
       ${o.state !== "On hold" && !o.repl && (o.pieces||[]).some(p => p.pend > 0) ? `<button class="btn" data-ga="move" data-gid="${o.id}" type="button">↪ Move to another vendor</button>` : ""}
-      <button class="btn ghost danger" data-ga="cancel" data-gid="${o.id}" type="button">✖ Cancel order</button></div>`;
+      <button class="btn ghost danger" data-ga="cancel" data-gid="${o.id}" type="button">✖ Cancel order</button></div>`);
   const GM = state.goActMsg && String(state.goActMsg.id) === String(o.id) ? state.goActMsg : null;
   return `<div class="detail">
     ${GM ? `<div class="banner ok" style="margin:0 0 10px">${esc(GM.text)}</div>` : ""}
@@ -1141,7 +1155,7 @@ function goDetail(o){
     ${o.note ? `<div class="note" style="white-space:pre-line;margin:0 0 6px">${esc(o.note)}</div>` : ""}
     ${Array.isArray(P) ? (P.length ? `<div style="overflow-x:auto"><table class="dt"><thead><tr><th>Window</th><th>Glass</th><th class="num">W × H (mm)</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Pending</th></tr></thead><tbody>${P.map(p => `
       <tr><td>${esc(p.win || "")}${p.rem ? `<div class="qmeta">${esc(p.rem)}</div>` : ""}</td><td>${esc(p.g || "")}</td><td class="num">${p.w} × ${p.h}</td><td class="num">${p.q}</td>
-        <td class="num">${p.ok}${p.bad ? ` <span class="qmeta">(${p.bad} defective)</span>` : ""}${p.undo && p.ok ? ` <button class="btn ghost" data-gu="${p.id}" data-gid="${o.id}" data-max="${Math.min(p.undo, p.ok)}" data-win="${esc(p.win || "")}" type="button" style="padding:2px 8px;font-size:12px;margin-left:4px">↩ Undo</button>` : ""}</td><td class="num">${p.pend || ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="note">No pieces on this glass order yet.</div>`)
+        <td class="num">${p.ok}${p.bad ? ` <span class="qmeta">(${p.bad} defective)</span>` : ""}</td><td class="num">${p.pend || ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="note">No pieces on this glass order yet.</div>`)
       : `<div class="note">Piece details are being added. Tap Refresh in a minute.</div>`}
   </div>`;
 }
@@ -1531,6 +1545,7 @@ function bind(){
       if(act === "revise"){ state.goAct = {id, kind:"revise"}; render(); return; }
       if(act === "move"){ state.goAct = {id, kind:"move", moves:{}}; needVendors(); render(); return; }
       if(act === "receive"){ state.goAct = {id, kind:"receive", rcv:{}}; render(); return; }
+      if(act === "editrcv"){ state.goAct = {id, kind:"editrcv", ed:{}}; render(); return; }
       const q = act === "confirm_pi" ? "Mail the vendor that you confirm their PI / quotation and they can proceed?" : act === "hold" ? "Put this glass order on hold? A hold mail goes to the vendor." : act === "release" ? "Release the hold? A go-ahead mail goes to the vendor." : "Cancel this glass order? A cancellation mail goes to the vendor.";
       if(!confirm(q)) return;
       b.disabled = true;
@@ -1538,20 +1553,42 @@ function bind(){
       catch(e){ toast(String(e.message||e)); }
       render();
     });
-    // Lakshay 15 Dec 2026: a piece marked received by mistake goes back to pending - only the person who marked it, within 1 hour (Odoo checks).
-    document.querySelectorAll("[data-gu]").forEach(b => b.onclick = async ev => {
-      ev.stopPropagation();
-      const max = parseInt(b.getAttribute("data-max") || "0", 10) || 0, id = b.getAttribute("data-gid"), line = b.getAttribute("data-gu"), win = b.getAttribute("data-win") || "this piece";
-      let n = max;
-      if(max > 1){ const a = prompt("How many pieces of " + win + " were marked received by mistake? (1 to " + max + ")", String(max)); if(a == null) return; n = parseInt(a, 10) || 0; if(n < 1 || n > max){ toast("Enter 1 to " + max); return; } }
-      if(!confirm("Put " + n + " piece(s) of " + win + " back to pending? (marked received by mistake)")) return;
-      b.disabled = true;
-      try{ const r = await glassOp("go_action", {id, act:"unreceive", line, qty:String(n)});
-        state.goActMsg = {id, text:"Corrected: " + n + " piece(s) of " + win + " are pending again." + (r && r.pending != null ? " Pending on this order: " + r.pending + "." : "")};
+    const geKeep = () => { const A = state.goAct; if(!A || A.kind !== "editrcv") return; A.ed = A.ed || {};
+      document.querySelectorAll(".ge-ok").forEach(i => { (A.ed[i.getAttribute("data-lid")] = A.ed[i.getAttribute("data-lid")] || {}).ok = i.value; });
+      document.querySelectorAll(".ge-bad").forEach(i => { (A.ed[i.getAttribute("data-lid")] = A.ed[i.getAttribute("data-lid")] || {}).bad = i.value; });
+      document.querySelectorAll(".ge-rs").forEach(i => { (A.ed[i.getAttribute("data-lid")] = A.ed[i.getAttribute("data-lid")] || {}).rs = i.value; }); };
+    document.querySelectorAll(".ge-ok,.ge-bad").forEach(i => i.oninput = geKeep);
+    document.querySelectorAll(".ge-rs").forEach(i => i.onchange = geKeep);
+    const ges = $("#ge-send"); if(ges) ges.onclick = async () => {
+      const A = state.goAct; if(!A || A.busy) return;
+      geKeep();
+      const parts = [], lines = []; let err = "";
+      document.querySelectorAll(".ge-ok").forEach(i => {
+        const id = i.getAttribute("data-lid"), q = parseInt(i.getAttribute("data-q") || "0", 10) || 0;
+        const ok0 = parseInt(i.getAttribute("data-ok0") || "0", 10) || 0, bad0 = parseInt(i.getAttribute("data-bad0") || "0", 10) || 0, rs0 = i.getAttribute("data-rs0") || "";
+        const bi = document.querySelector(`.ge-bad[data-lid="${id}"]`), ri = document.querySelector(`.ge-rs[data-lid="${id}"]`);
+        const okS = String(i.value).trim(), badS = String(bi ? bi.value : "0").trim(), rs = (ri && ri.value) || "";
+        if(!/^\d+$/.test(okS || "0") || !/^\d+$/.test(badS || "0")){ err = "Enter whole numbers only."; return; }
+        const ok = parseInt(okS || "0", 10), bad = parseInt(badS || "0", 10);
+        if(ok > q){ err = "Good can't be more than the " + q + " ordered."; return; }
+        if(bad > 0 && !rs){ err = "Pick the defect for the defective pieces."; return; }
+        if(ok === ok0 && bad === bad0 && (!bad || rs === rs0)) return;
+        const tr = i.closest("tr"), win = tr ? tr.firstElementChild.textContent : "piece";
+        parts.push(id + ":" + ok + ":" + bad + ":" + (bad ? rs : ""));
+        lines.push(win + ": good " + ok0 + " → " + ok + (bad || bad0 ? ", defective " + bad0 + " → " + bad : ""));
+      });
+      if(err){ toast(err); return; }
+      if(!parts.length){ toast("Nothing changed"); return; }
+      const chunks = ["", "", "", ""]; let k = 0;
+      for(const pt of parts){ while(k < 4 && (chunks[k] + (chunks[k] ? ";" : "") + pt).length > 390) k++; if(k >= 4){ toast("Too many changes at once - save a few pieces at a time"); return; } chunks[k] += (chunks[k] ? ";" : "") + pt; }
+      if(!confirm("Save these changes to the receipt?\n\n" + lines.join("\n"))) return;
+      A.busy = true; render();
+      try{ const r = await glassOp("go_action", {id:A.id, act:"editrcv", rows:chunks[0], rowsb:chunks[1], rowsc:chunks[2], rowsd:chunks[3]});
+        state.goAct = null; state.goActMsg = {id:A.id, text:"Receipt corrected in Odoo: " + (r && r.good != null ? r.good + " good" + (r.bad ? ", " + r.bad + " defective" : "") + ", " + r.pending + " pending." : "saved.")};
         loadGlass(true); }
-      catch(e){ b.disabled = false; toast(String(e.message||e)); }
+      catch(e){ A.busy = false; toast(String(e.message||e)); }
       render();
-    });
+    };
     const gx = $("#ga-x"); if(gx) gx.onclick = () => { state.goAct = null; render(); };
     const gmv = $("#gm-v"); if(gmv) gmv.onchange = e => { state.goAct.vendor = e.target.value; };
     const gmn = $("#gm-n"); if(gmn) gmn.onchange = e => { state.goAct.notify = e.target.checked; };
