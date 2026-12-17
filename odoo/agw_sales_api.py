@@ -70,7 +70,7 @@ def need_device():
     if not dv or dv.x_status != 'approved' or dv.x_user_id.id not in USERS:
         raise UserError('NOT_APPROVED')
     try:
-        dv.x_last_seen = now
+        dv.write({'x_last_seen': now})
     except Exception:
         pass
     return dv
@@ -241,8 +241,6 @@ try:
             fu_date = datetime.datetime.strptime(fu, '%Y-%m-%d').date() if fu else (today + datetime.timedelta(days=2))
         except Exception:
             fu_date = today + datetime.timedelta(days=2)
-        city = CITY.browse(city_id) if city_id else None
-        state = city.x_name and '' or ''
         vals = {'contact_name': name, 'phone': mob, 'type': 'opportunity', 'user_id': u.id,
                 'team_id': PROD_TEAM.get(prod, 1), 'tag_ids': [(6, 0, [prod])], 'stage_id': 6,
                 'x_studio_source': src, 'x_agw_task_type': P.get('task') if P.get('task') in ('call', 'meeting', 'todo') else 'meeting',
@@ -282,7 +280,7 @@ try:
         seq = (LINE.search([('x_crm_lead_id', '=', l.id)], order='x_studio_sequence desc', limit=1).x_studio_sequence or 0) + 1
         LINE.create({'x_crm_lead_id': l.id, 'x_name': body, 'x_studio_remark_timing': now, 'x_studio_sequence': seq})
         try:
-            l.x_studio_check_in = now
+            l.write({'x_studio_check_in': now})
         except Exception:
             pass
         pic = photo('ph', False, '')
@@ -292,7 +290,7 @@ try:
         if fu:
             try:
                 fud = datetime.datetime.strptime(fu, '%Y-%m-%d').date()
-                l.x_agw_followup_date = fud
+                l.write({'x_agw_followup_date': fud})
                 SU['mail.activity'].create({'res_model_id': SU['ir.model'].search([('model', '=', 'crm.lead')], limit=1).id,
                                             'res_id': l.id, 'user_id': u.id,
                                             'activity_type_id': SU.ref('mail.mail_activity_data_todo').id,
