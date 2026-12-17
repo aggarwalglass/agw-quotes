@@ -118,6 +118,8 @@ def ser_lead(l, full=False):
         r['site'] = ', '.join([p for p in [l.x_agw_house or '', (l.x_agw_colony_id.x_name if l.x_agw_colony_id else ''), lead_city(l), l.x_agw_pin or ''] if p])
         r['product'] = ', '.join(l.tag_ids.mapped('name'))
         r['architect'] = l.x_studio_architect.name if l.x_studio_architect else ''
+        r['source'] = l.x_studio_source or ''
+        r['house'] = l.x_agw_house or ''
     return r
 
 
