@@ -321,11 +321,40 @@ function visitOut(v, d, msg) {
       await fdApi('visit_out', p, 1);
       FD.visit = null;
       if (V.oc === 'paid') { // straight into the receipt for this client
+        // Lakshay 17 Dec 2026: a receipt already cut for this client since check-in is not made again
+        let made = [];
+        try { const m = await api('mine', {}, 2); made = (m.receipts || []).filter(r => r.client === V.client && r.state !== 'cancelled' && fdSince(r.when, v.in)); } catch (e) {}
+        if (made.length) return fdAlreadyMade(made, V);
         S.client = { id: V.pid, name: V.client, city: '', balance: 0 }; S.mode = V.mode === 'UPI' ? 'upi' : (V.mode === 'Cheque' ? 'cheque' : 'cash');
         S.amount = V.amount; S.photo = ''; S.shot = ''; S.key = rnd(32); S.fromVisit = true; getGeo(); $('#ttl').textContent = 'Receipt'; return amountStep();
       }
       dayHome();
     } catch (e) { visitOut(v, d, e.message); }
+  };
+}
+
+// receipt time "dd-mm-yyyy hh:mm AM" is today and not earlier than 2 hours before check-in ("hh:mm AM")
+function fdMin(t) { const m = /(\d{1,2}):(\d{2})\s*([AP]M)/i.exec(t || ''); if (!m) return -1; let h = (+m[1]) % 12; if (/p/i.test(m[3])) h += 12; return h * 60 + (+m[2]); }
+function fdSince(when, inTime) {
+  const d = new Date(), today = String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
+  if (String(when || '').slice(0, 10) !== today) return false;
+  const a = fdMin(when), b = fdMin(inTime);
+  return b < 0 || a >= b - 120;
+}
+function fdAlreadyMade(made, V) {
+  hideTabs(); setBack(dayHome); $('#ttl').textContent = 'Receipt';
+  const tot = made.reduce((t, r) => t + (+r.amount || 0), 0);
+  app.innerHTML = '<div class="card"><h2>Receipt already made · रसीद पहले ही बन चुकी है</h2>' +
+    '<p class="muted">For <b>' + esc(V.client) + '</b> you have already made:</p>' +
+    made.map(r => '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #eee"><span>' + esc(r.no) + ' · ' + esc(r.mode) + '</span><b>' + esc(r.amount_txt) + '</b></div>').join('') +
+    '<p style="margin-top:10px">Do <b>not</b> make it again. Only make another receipt if the client gave you <b>another, separate payment</b>.<br>दोबारा रसीद मत बनाओ। सिर्फ अलग से दूसरी पेमेंट मिली हो तो ही नई रसीद बनाओ।</p>' +
+    '<button class="gold" id="ok">OK, already made · ठीक है</button><div style="height:10px"></div>' +
+    '<button class="ghost" id="more">Another payment – new receipt · दूसरी पेमेंट</button></div>';
+  $('#ok').onclick = dayHome;
+  $('#more').onclick = () => {
+    if (!confirm('Make ANOTHER receipt for ' + V.client + '? Already made: ' + made.length + ' receipt(s), total Rs ' + tot + '.')) return;
+    S.client = { id: V.pid, name: V.client, city: '', balance: 0 }; S.mode = V.mode === 'UPI' ? 'upi' : (V.mode === 'Cheque' ? 'cheque' : 'cash');
+    S.amount = ''; S.photo = ''; S.shot = ''; S.key = rnd(32); S.fromVisit = true; getGeo(); $('#ttl').textContent = 'Receipt'; amountStep();
   };
 }
 
