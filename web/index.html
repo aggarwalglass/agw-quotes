@@ -227,6 +227,27 @@ let state = { priceDocs:{}, bx:null, bxMsg:"", glass:[], colours:[], gForm:blank
 /* Prices "GST extra" (rate + GST) or "GST included" (the rate already has GST in it; the amount stays as typed and
    the GST inside it is shown separately). Old quotes saved with GST switched off are GST included. */
 const inclQ = q => q.priceMode === "incl" || q.gstOn === false;
+/* Lakshay 18 Dec 2026: floor / area wise quotes. A quote with "Floor / area wise" ticked can hold heading rows
+   ({kind:"section", name:"1st Floor"}); the items under a heading belong to it until the next heading. */
+const isSec = it => !!it && it.kind === "section";
+function areaGroups(q, c){
+  if(!q.areas) return [];
+  const out = []; let cur = null;
+  (q.items||[]).forEach((it,i) => {
+    if(isSec(it)){ cur = {name:String(it.name||"").trim() || "Area", idxs:[], amt:0}; out.push(cur); return; }
+    if(!cur){ cur = {name:"", idxs:[], amt:0}; out.push(cur); }
+    cur.idxs.push(i); const r = c.rows[i]; cur.amt += c.incl ? r.total : r.taxable; });
+  return out.filter(g => g.idxs.length);
+}
+/* rows printed in the quote table: items, and with areas also the heading and the area total */
+function tableEntries(q, c){
+  const E = []; let no = 0;
+  if(!q.areas){ (q.items||[]).forEach((it,i) => { if(!isSec(it)) E.push({type:"item", i, no:++no}); }); return E; }
+  areaGroups(q, c).forEach(g => { if(g.name) E.push({type:"sec", name:g.name});
+    g.idxs.forEach(i => E.push({type:"item", i, no:++no}));
+    if(g.name) E.push({type:"sub", name:g.name, amt:g.amt}); });
+  return E;
+}
 const chargeMode = (x, q) => x.mode === "incl" || x.mode === "extra" || x.mode === "direct" ? x.mode : x.direct ? "direct" : (inclQ(q) || noGst(x.gst)) ? "incl" : "extra";
 const CHARGE_MODES = [["incl","In our bill - GST included"],["extra","In our bill - GST extra"],["direct","Client pays directly (no GST, not in our bill)"]];
 function calc(q){
@@ -1238,6 +1259,18 @@ function viewGlassOrders(){
 }
 
 /* ---------- editor ---------- */
+function secHtml(it, i, q, c){
+  const g = areaGroups(q, c).find(x => x.idxs.length && q.items.indexOf(it) < x.idxs[0] && !q.items.slice(i+1, x.idxs[0]).some(isSec));
+  return `<div class="item sec" data-i="${i}" style="background:var(--accent-soft);border-color:var(--accent)">
+    <div class="n">▸</div>
+    <div class="fields" style="grid-template-columns:minmax(0,1fr) auto;align-items:end">
+      <label class="f">Floor / area / room<input id="sec-name-${i}" data-sk="${i}" autocomplete="off" value="${esc(it.name)}" placeholder="e.g. 1st Floor, Ground Floor, Master Bedroom"></label>
+      <span class="note" style="padding-bottom:10px">Total: <b>Rs. ${inr(g ? g.amt : 0, 0)}</b></span>
+      <span class="row" style="grid-column:1/-1;gap:6px;flex-wrap:wrap"><button class="btn" data-copysec="${i}">Copy this floor with its items</button>
+        <button class="btn ghost" data-up="${i}" aria-label="Move up" ${i===0?"disabled":""}>↑</button>
+        <button class="btn ghost danger" data-rm="${i}">Remove heading</button></span>
+    </div></div>`;
+}
 function itemHtml(it, i, r){
   return `<div class="item" data-i="${i}">
     <div class="n">${i+1}</div>
@@ -1306,8 +1339,9 @@ function viewEdit(){
     
     <label class="f" style="min-width:190px">Prices<select id="q-pmode" data-q="priceMode"><option value="extra" ${inclQ(q)?"":"selected"}>GST extra (rate + GST)</option><option value="incl" ${inclQ(q)?"selected":""}>GST included in rate</option></select></label>
     <span class="row note">GST type: <b>&nbsp;${pinState((q.client||{}).pin) ? (q.taxMode==="intra" ? `CGST + SGST (within ${esc(state.firm.state||"state")})` : `IGST (${esc(pinState(q.client.pin))})`) : "enter the client PIN code"}</b></span></div>
-    <div class="items">${q.items.map((it,i)=>itemHtml(it,i,c.rows[i])).join("")}</div>
-    <div class="row" style="margin-top:10px"><button class="btn" id="addItem">Add item</button><button class="btn primary" id="addBx" ${anyPrices() && !state.bx ? "" : "disabled"}>Add slim profile system</button>${anyPrices() ? "" : `<span class="note">Slim profile prices not loaded yet</span>`}</div>
+    <label style="display:flex;align-items:flex-start;gap:10px;margin:2px 0 10px;cursor:pointer"><input type="checkbox" id="q-areas" ${q.areas?"checked":""} style="width:20px;height:20px;margin:2px 0 0;flex:none"><span><b>Floor / area wise quote</b><br><span class="note">Headings like 1st Floor, 2nd Floor or rooms, with a total for each</span></span></label>
+    <div class="items">${q.items.map((it,i)=> isSec(it) ? (q.areas ? secHtml(it, i, q, c) : "") : itemHtml(it,i,c.rows[i])).join("")}</div>
+    <div class="row" style="margin-top:10px">${q.areas ? `<button class="btn" id="addSec">Add floor / area</button>` : ""}<button class="btn" id="addItem">Add item</button><button class="btn primary" id="addBx" ${anyPrices() && !state.bx ? "" : "disabled"}>Add slim profile system</button>${anyPrices() ? "" : `<span class="note">Slim profile prices not loaded yet</span>`}</div>
     ${state.bx ? bxEditor() : ""}
   </section>
 
@@ -1821,6 +1855,15 @@ function bind(){
         return ""; };
       attachPicker(cn, rows);
     } }
+  { const ar = $("#q-areas"); if(ar) ar.addEventListener("change", () => { q.areas = ar.checked;
+      if(q.areas && !q.items.some(isSec)) q.items.unshift({kind:"section", name:""});
+      mark(); render(); const n = $("#sec-name-0"); n && q.areas && n.focus(); }); }
+  document.querySelectorAll("[data-sk]").forEach(el => el.addEventListener("input", () => { q.items[+el.dataset.sk].name = el.value; mark(); }));
+  on("addSec","click", () => { q.items.push({kind:"section", name:""}, blankItem()); state.dirty=true; render(); const n=$(`#sec-name-${q.items.length-2}`); n && n.focus(); });
+  document.querySelectorAll("[data-copysec]").forEach(b => b.addEventListener("click", () => { const i = +b.dataset.copysec;
+    let j = i+1; while(j < q.items.length && !isSec(q.items[j])) j++;
+    const copy = JSON.parse(JSON.stringify(q.items.slice(i, j))); copy[0].name = ""; q.items.push(...copy); state.dirty=true; render();
+    const n = $(`#sec-name-${q.items.length - copy.length}`); n && n.focus(); }));
   on("addItem","click", () => { q.items.push(blankItem()); state.dirty=true; render(); const n=$(`#it-name-${q.items.length-1}`); n && n.focus(); });
   on("addBx","click", () => { const dc = state.colours.find(c=>/brush gold/i.test(c.name)) || state.colours[0]; state.bx = {range:(RANGES.find(R => state.priceDocs[R.id]) || RANGES[0]).id, sys:"", w:"", wu:"INCH", h:"", hu:"INCH", qty:1, colour: dc ? dc.name : "", parts:[], div:true}; render(); const s=$("#bx-sys"); s && s.focus(); });
   on("bxClose","click", () => { state.bx = null; render(); });
@@ -2009,7 +2052,7 @@ async function saveQuote(){
   applyPin(q.client, q);
   if(!q.number || state.quotes.some(x => x.number===q.number && x.id!==q.id)){ const was = q.number; q.number = nextNumber(); if(was) toast(`Quote no. ${was} was taken - saved as ${q.number}`); }
   const body = clone(q); delete body.id;
-  body.items = body.items.filter(it => it.name.trim() || num(it.rate)).map(it => ({...it, qty:num(it.qty), rate:num(it.rate), disc:num(it.disc), gst:gstRate(it.gst)}));
+  body.items = body.items.filter(it => isSec(it) ? body.areas : (String(it.name||"").trim() || num(it.rate))).map(it => ({...it, qty:num(it.qty), rate:num(it.rate), disc:num(it.disc), gst:gstRate(it.gst)}));
   body.freight = num(body.freight); body.freightGst = gstRate(body.freightGst); body.gstOn = true; body.priceMode = inclQ(q) ? "incl" : "extra";
   if(body.priceMode === "incl") body.items.forEach(it => { it.rateEx = Math.round(num(it.rate)/(1+gstRate(it.gst)/100)*10000)/10000; });
   { const fm = chargeMode({mode:body.freightMode, direct:body.freightDirect, gst:body.freightGst}, body); body.freightMode = fm; body.freightEx = fm === "direct" ? 0 : fm === "incl" ? Math.round(body.freight/(1+body.freightGst/100)*100)/100 : body.freight; }
@@ -2122,7 +2165,8 @@ function watermark(doc, fromPage){
 }
 /* Lakshay 8 Dec 2026: freight / installation sit beside the totals (not in the item table), each shown by its own GST choice */
 function totalLines(q, c, intra){
-  const L = [], rs = v => inr(v), more = c.svc.length || c.direct.length;
+  const L = [], rs = v => inr(v), more = c.svc.length || c.direct.length || areaGroups(q, c).filter(g => g.name).length;
+  areaGroups(q, c).filter(g => g.name).forEach(g => L.push([g.name + (c.incl ? " (incl. GST)" : ""), rs(g.amt)]));
   // Pavas 12 Dec 2026: the extra discount on the whole quote is printed on its own line
   const dLbl = `Discount on the whole quote${c.qDisc ? ` (${c.qDiscPct.toFixed(c.qDiscPct % 1 ? 2 : 0)}%)` : ""}`;
   if(c.incl){
@@ -2193,7 +2237,7 @@ function pxCover(doc, q, f, slimCount){
   let y = 175 + (nmLines.length-1)*sz*0.42 + 9;
   doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(...PX.mute);
   if(cl.company){ doc.text(doc.splitTextToSize(cl.company, 160).slice(0,2), cx, y, {align:"center"}); }
-  const n = q.items.filter(it => String(it.name||"").trim()).length;
+  const n = q.items.filter(it => !isSec(it) && String(it.name||"").trim()).length;
   doc.setFontSize(8); doc.text(`${slimCount ? slimCount+(slimCount>1?" SYSTEMS":" SYSTEM") : n+(n>1?" ITEMS":" ITEM")}  /  ${longDate(q.date)}`, cx, 247, {align:"center"});
   doc.setFontSize(9.5); doc.setTextColor(...PX.ink); doc.text(`Quotation ${qNo(q)}`, cx, 256, {align:"center"});
   doc.setFillColor(...PX.gold); doc.rect(30, 265, W-60, 1.5, "F");
@@ -2367,15 +2411,19 @@ function pxQuote(doc, q, f, c){
   let y = doc.lastAutoTable.finalY + 10;
   doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(...PX.gold); doc.text("SCOPE & PRICING", M+2, y); y += 3.5;
   const anyHsn = q.items.some(it=>String(it.hsn||"").trim()), anyDisc = q.items.some(it=>num(it.disc));
-  const cols = [{h:"No.", w:11, a:"center", v:(it,r,i)=>String(i+1)}];
+  const ents = tableEntries(q, c);
+  const cols = [{h:"No.", w:11, a:"center", v:(it,r,n)=>String(n)}];
   cols.push({h:"Description", w:"auto", desc:true, v:it=>{ const s = it.slim||it.blandox; const nm = (s && s.room ? s.room+" - " : "") + (it.name||""); const d = itPdfDesc(it, q); return nm + (d ? "\n"+d : ""); }});
   if(anyHsn) cols.push({h:"HSN", w:21, v:it=>it.hsn||""});
   cols.push({h:"Qty", w:15, a:"center", v:it=>`${num(it.qty)} ${it.unit||""}`});
   cols.push({h:"Rate", w:23, a:"right", v:it=>"Rs "+inr(num(it.rate),0)});
   if(anyDisc) cols.push({h:"Disc", w:11, a:"right", v:it=>num(it.disc)?num(it.disc)+"%":"-"});
   cols.push({h:"Amount", w:27, a:"right", v:(it,r)=>"Rs "+inr(c.incl ? r.total : r.taxable, 0)}); // Lakshay 8 Dec: qty, rate, amount only; GST below the table
-  const body = q.items.map((it,i) => cols.map(cc => cc.v(it, c.rows[i], i)));
-  const nameOf = q.items.map(it => { const s = it.slim||it.blandox; return (s && s.room ? s.room+" - " : "") + (it.name||""); });
+  const body = ents.map(e => e.type === "item" ? cols.map(cc => cc.v(q.items[e.i], c.rows[e.i], e.no))
+    : e.type === "sec" ? cols.map(cc => cc.desc ? e.name.toUpperCase() : "")
+    : cols.map(cc => cc.desc ? `${e.name} total` : cc.h === "Amount" ? "Rs " + inr(e.amt, 0) : ""));
+  const nameOf = ents.map(e => { if(e.type !== "item") return e.type === "sec" ? e.name.toUpperCase() : `${e.name} total`; const it = q.items[e.i]; const s = it.slim||it.blandox; return (s && s.room ? s.room+" - " : "") + (it.name||""); });
+  const kindOf = ents.map(e => e.type);
   const svc = []; // services are listed beside the totals
   let svcHead = -1;
   if(svc.length){ svcHead = body.length; body.push(cols.map(cc => cc.desc ? "SERVICES" : "")); nameOf.push("SERVICES");
@@ -2387,21 +2435,24 @@ function pxQuote(doc, q, f, c){
     styles:{font:"helvetica", fontSize:8.5, textColor:PX.ink, cellPadding:{top:3.2,bottom:3.2,left:2.6,right:2.6}, valign:"middle", lineHeight:1.15},
     headStyles:{fillColor:PX.gold, textColor:255, fontStyle:"bold", fontSize:7.8},
     alternateRowStyles:{fillColor:PX.soft}, columnStyles:colStyles,
-    didParseCell: dd => { if(dd.section==="body" && dd.row.index===svcHead){ dd.cell.styles.fillColor = [255,255,255]; dd.cell.styles.cellPadding = {top:4.5,bottom:1.5,left:2.6,right:2.6}; } },
+    didParseCell: dd => { if(dd.section!=="body") return; const k = kindOf[dd.row.index];
+      if(k === "sec"){ dd.cell.styles.fillColor = [243,234,219]; dd.cell.styles.cellPadding = {top:3.4,bottom:3.4,left:2.6,right:2.6}; }
+      else if(k === "sub"){ dd.cell.styles.fillColor = [255,255,255]; dd.cell.styles.fontStyle = "bold"; dd.cell.styles.textColor = PX.gold; } },
     willDrawCell: dd => { if(dd.section==="body" && dd.column.index===dIdx){ dd.cell._lines = dd.cell.text; dd.cell.text = []; } },
     didDrawCell: dd => { if(dd.section!=="body") return;
       doc.setDrawColor(...PX.rule); doc.setLineWidth(0.2); doc.line(dd.cell.x, dd.cell.y+dd.cell.height, dd.cell.x+dd.cell.width, dd.cell.y+dd.cell.height);
       if(dd.column.index===dIdx && dd.cell._lines){ const lines = dd.cell._lines, fs = 8.5, lh = fs/doc.internal.scaleFactor*1.15;
         const nmCount = doc.splitTextToSize(nameOf[dd.row.index]||"", dd.cell.width-5.2).length;
         const total = lines.length*lh; let ty = dd.cell.y + (dd.cell.height-total)/2;
-        lines.forEach((ln,k) => { const bold = k < nmCount; doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(bold ? 7.9 : 7.8); doc.setTextColor(...(bold ? PX.ink : PX.mute)); doc.text(ln, dd.cell.x+2.6, ty, {baseline:"top"}); ty += lh; });
+        const kk = kindOf[dd.row.index];
+        lines.forEach((ln,k) => { const bold = k < nmCount; doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(kk === "sec" ? 8.6 : bold ? 7.9 : 7.8); doc.setTextColor(...(kk !== "item" ? PX.gold : bold ? PX.ink : PX.mute)); doc.text(ln, dd.cell.x+2.6, ty, {baseline:"top"}); ty += lh; });
         doc.setFont("helvetica","normal"); } } });
   y = doc.lastAutoTable.finalY + 7;
   if(y > 222){ doc.addPage("a4","portrait"); y = 24; }
   const tRows = totalLines(q, c, intra);
   let gBottom = 0; // Lakshay 8 Dec: GST-included quotes only say "incl. GST" (no GST break-up on the quote)
   const tx = W-M-84; doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.setTextColor(...PX.mute);
-  tRows.forEach(([a,b]) => { doc.text(a, tx+4, y); doc.setTextColor(...PX.ink); doc.text("Rs "+b, W-M-4, y, {align:"right"}); doc.setTextColor(...PX.mute); y += 5; });
+  tRows.forEach(([a,b]) => { const al = doc.splitTextToSize(a, 50); doc.text(al, tx+4, y); doc.setTextColor(...PX.ink); doc.text("Rs "+b, W-M-4, y, {align:"right"}); doc.setTextColor(...PX.mute); y += 5 + (al.length-1)*3.6; });
   y += 1; doc.setFillColor(...PX.gold); doc.rect(tx, y, 84, 11, "F");
   doc.setFont("helvetica","bold"); doc.setFontSize(11.5); doc.setTextColor(255); doc.text(c.allIncl ? "TOTAL (INCL. GST)" : c.incl || c.direct.length ? "TOTAL" : "TOTAL (INCL. GST)", tx+4, y+7.4); doc.text("Rs "+inr(c.grand,0), W-M-4, y+7.4, {align:"right"});
   y += 16; doc.setFont("helvetica","italic"); doc.setFontSize(7.8); doc.setTextColor(...PX.mute);
@@ -2420,7 +2471,7 @@ function pxQuote(doc, q, f, c){
 }
 
 function buildPremium(doc, q, f, c){
-  const slims = q.items.map((it,i) => ({it, i, r:c.rows[i]})).filter(x => isSlimIt(x.it));
+  const slims = q.items.map((it,i) => ({it, i, r:c.rows[i]})).filter(x => !isSec(x.it) && isSlimIt(x.it));
   const gOn = true;
   pxCover(doc, q, f, slims.length);
   const kinds = ["cover"];
@@ -2476,8 +2527,9 @@ async function makePdf(){
   y = y + 13 + billLines.length*4;
   const intra = q.taxMode==="intra", gOn = true;
   const isSlim = it => !!(it && (it.slim||it.blandox));
-  const anyDesign = q.items.some(isSlim), anyHsn = q.items.some(it=>String(it.hsn||"").trim()), anyDisc = q.items.some(it=>num(it.disc));
-  const cols = [{h:"#", w:7, a:"center", v:(it,r,i)=>i+1}];
+  const anyDesign = q.items.some(it => !isSec(it) && isSlim(it)), anyHsn = q.items.some(it=>String(it.hsn||"").trim()), anyDisc = q.items.some(it=>num(it.disc));
+  const ents = tableEntries(q, c);
+  const cols = [{h:"#", w:9, a:"center", v:(it,r,n)=>n}];
   if(anyDesign) cols.push({h:"Design", w:36, design:true, v:()=>""});
   cols.push({h:"Item & description", w:"auto", desc:true, v:it=>{ const d = itPdfDesc(it, q); return it.name + (d ? `\n${d}` : ""); }});
   if(anyHsn) cols.push({h:"HSN", w:18, v:it=>it.hsn||""});
@@ -2485,13 +2537,19 @@ async function makePdf(){
   cols.push({h:"Rate", w:20, a:"right", v:it=>inr(num(it.rate))});
   if(anyDisc) cols.push({h:"Disc", w:11, a:"right", v:it=>num(it.disc)?num(it.disc)+"%":"-"});
   cols.push({h:"Amount", w:25, a:"right", v:(it,r)=>inr(c.incl ? r.total : r.taxable)});
-  const body = q.items.map((it,i) => cols.map(cl => cl.v(it, c.rows[i], i)));
+  const body = ents.map(e => e.type === "item" ? cols.map(cl => cl.v(q.items[e.i], c.rows[e.i], e.no))
+    : e.type === "sec" ? cols.map(cl => cl.desc ? e.name.toUpperCase() : "")
+    : cols.map(cl => cl.desc ? `${e.name} total` : cl.h === "Amount" ? inr(e.amt) : ""));
+  const rowIt = ents.map(e => e.type === "item" ? q.items[e.i] : null), kindOf = ents.map(e => e.type);
   // services are listed beside the totals
   const dIdx = cols.findIndex(cl=>cl.design);
   const colStyles = {}; cols.forEach((cl,k) => { colStyles[k] = cl.a ? {cellWidth:cl.w, halign:cl.a} : {cellWidth:cl.w}; });
   doc.autoTable({ startY:y,
-    didParseCell: d => { if(d.section==="body" && dIdx>=0 && d.column.index===dIdx && isSlim(q.items[d.row.index])) d.cell.styles.minCellHeight = 32; },
-    didDrawCell: d => { if(d.section==="body" && dIdx>=0 && d.column.index===dIdx){ const it = q.items[d.row.index]; if(isSlim(it)) drawSystem(doc, it, d.cell.x+1.5, d.cell.y+1.5, d.cell.width-3, Math.min(d.cell.height-3, 36)); } },
+    didParseCell: d => { if(d.section!=="body") return; const k = kindOf[d.row.index];
+      if(k === "sec"){ d.cell.styles.fillColor = [243,234,219]; d.cell.styles.fontStyle = "bold"; d.cell.styles.textColor = PX.gold; }
+      else if(k === "sub"){ d.cell.styles.fillColor = [255,255,255]; d.cell.styles.fontStyle = "bold"; }
+      if(dIdx>=0 && d.column.index===dIdx && isSlim(rowIt[d.row.index])) d.cell.styles.minCellHeight = 32; },
+    didDrawCell: d => { if(d.section==="body" && dIdx>=0 && d.column.index===dIdx){ const it = rowIt[d.row.index]; if(isSlim(it)) drawSystem(doc, it, d.cell.x+1.5, d.cell.y+1.5, d.cell.width-3, Math.min(d.cell.height-3, 36)); } },
     head:[cols.map(cl=> c.incl && cl.h==="Rate" ? "Rate (incl. GST)" : c.incl && cl.h==="Amount" ? "Amount (incl. GST)" : cl.h)], body,
     margin:{left:M,right:M}, theme:"grid",
     styles:{font:"helvetica",fontSize:8.5,cellPadding:2.2,lineColor:line,lineWidth:.2,textColor:30,valign:"top"},
@@ -2502,7 +2560,7 @@ async function makePdf(){
   let sBottom = 0;
   if(y > 250){ doc.addPage(); y = 20; }
   doc.setFontSize(9); const tx = W-M-75;
-  tRows.forEach(([a,b]) => { doc.text(a, tx, y); doc.text("Rs. "+b, W-M, y, {align:"right"}); y+=5; });
+  tRows.forEach(([a,b]) => { const al = doc.splitTextToSize(a, 58); doc.text(al, tx, y); doc.text("Rs. "+b, W-M, y, {align:"right"}); y += 5 + (al.length-1)*3.8; });
   doc.setDrawColor(...line); doc.line(tx, y-2, W-M, y-2);
   doc.setFillColor(...PX.gold); doc.rect(tx-3, y-2.5, W-M-tx+3, 9.5, "F");
   doc.setFont("helvetica","bold"); doc.setFontSize(11.5); doc.setTextColor(255); doc.text(c.allIncl ? "Total (incl. GST)" : "Grand total", tx, y+3.6); doc.text("Rs. "+inr(c.grand,0), W-M-2, y+3.6, {align:"right"}); doc.setTextColor(30);
@@ -2531,7 +2589,7 @@ async function makePdf(){
 async function exportCsv(){
   const cell = v => `"${String(v??"").replace(/"/g,'""')}"`;
   const rows = [["Order Reference","Order Date","Validity","Status","Customer","Customer Company","Customer Phone","Customer GSTIN","Customer State","Product","Description","HSN","Quantity","Unit","Unit Price","Discount (%)","Taxes","Subtotal"]];
-  state.quotes.forEach(q => { const c = calc(q); (q.items||[]).forEach((it,i) => rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,it.name,it.desc,it.hsn,num(it.qty),it.unit,num(it.rate),num(it.disc),`GST ${num(it.gst)}%`,c.rows[i].taxable.toFixed(2)]));
+  state.quotes.forEach(q => { const c = calc(q); (q.items||[]).forEach((it,i) => isSec(it) ? null : rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,it.name,it.desc,it.hsn,num(it.qty),it.unit,num(it.rate),num(it.disc),`GST ${num(it.gst)}%`,c.rows[i].taxable.toFixed(2)]));
     if(num(q.freight)) rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,"Freight","","",1,U_UNITS,num(q.freight),0,`GST ${num(q.freightGst)}%`,num(q.freight).toFixed(2)]);
     (q.charges||[]).filter(x=>num(x.amt)).forEach(x => rows.push([q.number,q.date,q.validTill,q.status,q.client?.name,q.client?.company,q.client?.phone,q.client?.gstin,q.client?.state,x.name||"Other charge","","",1,U_UNITS,num(x.amt),0,`GST ${num(x.gst)}%`,num(x.amt).toFixed(2)])); });
   const csv = "﻿" + rows.map(r => r.map(cell).join(",")).join("\r\n");
