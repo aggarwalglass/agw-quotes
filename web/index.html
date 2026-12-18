@@ -1153,6 +1153,7 @@ function goDetail(o){
     ${actHtml}
     <div class="note" style="margin:0 0 6px">${esc([o.vendor ? "Vendor: " + o.vendor : "", o.so ? "Order: " + o.so : "", o.lot ? "Lot: " + o.lot : "", o.pending ? o.pending + " pcs pending" : "", o.piNo ? "Vendor PI no. " + o.piNo : "", o.piConf ? "PI confirmed " + fmtDate(o.piConf) : o.pi ? "Vendor PI received - not confirmed yet" : ""].filter(Boolean).join(" · "))}</div>
     ${o.note ? `<div class="note" style="white-space:pre-line;margin:0 0 6px">${esc(o.note)}</div>` : ""}
+    ${(o.files||[]).length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px"><span class="note">Order sent to vendor:</span>${o.files.map(f => `<button class="btn" data-gofile="${f.id}" type="button" style="padding:4px 10px;font-size:13px">${/^image\//.test(f.mime) ? "🖼" : "📄"} ${esc(f.name)}</button>`).join("")}</div>` : ""}
     ${Array.isArray(P) ? (P.length ? `<div style="overflow-x:auto"><table class="dt"><thead><tr><th>Window</th><th>Glass</th><th class="num">W × H (mm)</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Pending</th></tr></thead><tbody>${P.map(p => `
       <tr><td>${esc(p.win || "")}${p.rem ? `<div class="qmeta">${esc(p.rem)}</div>` : ""}</td><td>${esc(p.g || "")}</td><td class="num">${p.w} × ${p.h}</td><td class="num">${p.q}</td>
         <td class="num">${p.ok}${p.bad ? ` <span class="qmeta">(${p.bad} defective)</span>` : ""}</td><td class="num">${p.pend || ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="note">No pieces on this glass order yet.</div>`)
@@ -1552,6 +1553,17 @@ function bind(){
       try{ await glassOp("go_action", {id, act}); state.goActMsg = {id, text:(act === "confirm_pi" ? "PI confirmation" : act === "hold" ? "Hold" : act === "release" ? "Release" : "Cancellation") + " sent: Odoo updates the order and mails the vendor within 1-2 minutes. Tap Refresh to see it. If it cannot, you get a To-Do in Odoo."}; }
       catch(e){ toast(String(e.message||e)); }
       render();
+    });
+    // Lakshay 18 Dec 2026: the glass order as sent to the vendor (sheet / photos / PDFs) opens for everyone who sees the list
+    document.querySelectorAll("[data-gofile]").forEach(b => b.onclick = async ev => {
+      ev.stopPropagation();
+      const t = b.textContent; b.disabled = true; b.textContent = "Opening…";
+      try{ const r = await glassOp("go_action", {act:"gofile", att:b.getAttribute("data-gofile")});
+        const bin = atob(r.data || ""), arr = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([arr], {type:r.mime || "application/octet-stream"}));
+        const w = window.open(url, "_blank"); if(!w){ const a = document.createElement("a"); a.href = url; a.download = r.name || "glass order"; document.body.appendChild(a); a.click(); a.remove(); }
+      }catch(e){ toast(String(e.message||e)); }
+      b.disabled = false; b.textContent = t;
     });
     const geKeep = () => { const A = state.goAct; if(!A || A.kind !== "editrcv") return; A.ed = A.ed || {};
       document.querySelectorAll(".ge-ok").forEach(i => { (A.ed[i.getAttribute("data-lid")] = A.ed[i.getAttribute("data-lid")] || {}).ok = i.value; });
