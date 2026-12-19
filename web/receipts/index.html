@@ -170,8 +170,8 @@ function waiting() {
 
 /* ---------- 19 Dec 2026 (Lakshay): phone settings are mandatory – the app does not open without them ----------
    Location "Allow all the time", GPS on, notifications allowed, battery optimisation off for the app.
-   Needs the AGW Receipts app build 4 or later (native AgwDevice plugin). Checked on opening and every time the app comes back. */
-const APK_URL = 'https://github.com/aggarwalglass/agw-quotes/releases/download/receipts-build-4/AGW-Receipts.apk';
+   Needs the AGW Receipts app build 5 or later (native AgwDevice plugin). Checked on opening and every time the app comes back. */
+const APK_URL = 'https://github.com/aggarwalglass/agw-quotes/releases/download/receipts-build-5/AGW-Receipts.apk';
 const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const hasAgwd = () => isNative() && window.Capacitor.isPluginAvailable && window.Capacitor.isPluginAvailable('AgwDevice');
 const agwd = (m, o) => window.Capacitor.nativePromise('AgwDevice', m, o || {});
