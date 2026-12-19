@@ -9,6 +9,13 @@
 # Same phone approval and photo upload (op chunk) as the receipts API (action 2162, /website/action/agw-fr-api).
 # Records: x_agw_fd_day / x_agw_fd_visit / x_agw_fd_fuel / x_agw_fd_beat. Vidhi / Kalra approve days in Odoo
 # (Accounting > Customers > Field Tracking > Field Days, actions 2520 / 2521).
+# 19 Dec 2026 (Lakshay OK'd the one-app system): the app opens on a forced choice for today - Field / Office / Absent
+#   (ops office / absent / office_end; start = field). Each choice marks Odoo Attendance (hr.attendance) for the
+#   employee (ICP agw.fd.employee_ids): field = check in at Start day (or at the home punch), check out at End day;
+#   office = check in now, check out with "End office day" (or 7 PM that day if left open); absent = no attendance +
+#   WhatsApp (template agw_field_day_alert) to ICP agw.fd.alert_partner_ids (Lakshay, Vidhi). x_agw_fd_day.x_kind.
+#   Receipt rules (in the receipts API, action 2162): office / absent day = no receipts; field day = cash and cheque only
+#   for shops on today's route and only near the shop; UPI / NEFT any own shop.
 # GET only (Odoo refuses outside POST).
 P = request.params
 op = (P.get('op') or '').strip()
@@ -27,6 +34,7 @@ today = (now + IST).date()
 out = {'ok': False}
 VEH = {'bike': 'Bike', 'car': 'Company car', 'bus': 'Bus', 'other': 'Other'}
 DSTATES = {'open': 'Day running', 'ended': 'Ended - to check', 'auto': 'Not ended (auto closed)', 'approved': 'Approved', 'rejected': 'Rejected'}
+KINDS = {'field': 'Field day', 'office': 'Office day', 'absent': 'Absent'}
 OUTC = {'paid': 'Payment received', 'promise': 'Promise to pay', 'cheque': 'Cheque ready - collect', 'order': 'Order',
         'no_order': 'No order', 'not_met': 'Not met'}
 
@@ -136,6 +144,84 @@ def zone_check(u, key, what, what_hi):
                     '%s सिर्फ़ %s से ही होगी। आप %s से लगभग %s किमी दूर हैं।' % (what, names, int(round(bestd)), best['name'], what_hi, names, best['name'], int(round(bestd))))
 
 
+def emp_of(u):
+    eid = jparam('agw.fd.employee_ids', '{}').get(str(u.id))
+    return SU['hr.employee'].browse(int(eid)).exists() if eid else SU['hr.employee']
+
+
+def att_close_open(emp, before):
+    """An attendance left open from an earlier day is closed at 7 PM IST of its day (or 1 minute after check in)."""
+    for a in SU['hr.attendance'].search([('employee_id', '=', emp.id), ('check_out', '=', False)]):
+        d0 = (a.check_in + IST).date()
+        seven = datetime.datetime(d0.year, d0.month, d0.day, 13, 30)
+        co = seven if seven > a.check_in else a.check_in + datetime.timedelta(minutes=1)
+        if co > before:
+            co = max(a.check_in + datetime.timedelta(minutes=1), before - datetime.timedelta(minutes=1))
+        a.write({'check_out': co})
+
+
+def att_in(u, d, at, lat, lng):
+    emp = emp_of(u)
+    if not emp:
+        return False
+    try:
+        att_close_open(emp, at)
+        vals = {'employee_id': emp.id, 'check_in': at}
+        if lat or lng:
+            vals.update({'in_latitude': lat, 'in_longitude': lng})
+        a = SU['hr.attendance'].create(vals)
+        d.write({'x_att_id': a.id})
+        return a
+    except Exception as ae:
+        d.message_post(body='Attendance could not be marked: %s' % ae, subtype_xmlid='mail.mt_note')
+        return False
+
+
+def att_out(d, at, lat, lng):
+    a = d.x_att_id
+    if not a or a.check_out:
+        return
+    try:
+        vals = {'check_out': max(at, a.check_in + datetime.timedelta(minutes=1))}
+        if lat or lng:
+            vals.update({'out_latitude': lat, 'out_longitude': lng})
+        a.write(vals)
+    except Exception as ae:
+        d.message_post(body='Attendance check out failed: %s' % ae, subtype_xmlid='mail.mt_note')
+
+
+def wa_number(p):
+    dg = ''.join([c for c in (p.x_wa_mobile or p.phone or '') if c.isdigit()])
+    if len(dg) == 12 and dg.startswith('91'):
+        dg = dg[2:]
+    if len(dg) == 11 and dg.startswith('0'):
+        dg = dg[1:]
+    return ('+91' + dg) if len(dg) == 10 else ''
+
+
+def alert(u, status, detail):
+    """WhatsApp to Lakshay and Vidhi (template agw_field_day_alert); also a note on the owner side if WhatsApp fails."""
+    tpl = SU['whatsapp.template'].search([('template_name', '=', 'agw_field_day_alert'), ('status', '=', 'approved')], limit=1)
+    sent = 0
+    for ap in SU['res.partner'].browse(ids_param('agw.fd.alert_partner_ids', '2688,27447')).exists():
+        ph = wa_number(ap)
+        if not tpl or not ph:
+            continue
+        try:
+            comp = SU['whatsapp.composer'].with_context(active_model='res.partner', active_ids=[ap.id]).create({
+                'wa_template_id': tpl.id, 'res_model': 'res.partner', 'res_ids': str([ap.id]), 'phone': ph,
+                'free_text_1': u.name or '', 'free_text_2': today.strftime('%A %d-%m-%Y'), 'free_text_3': status, 'free_text_4': detail})
+            comp.action_send_whatsapp_template()
+            sent += 1
+        except Exception:
+            pass
+    return sent
+
+
+def today_day(u):
+    return DAY.search([('x_user_id', '=', u.id), ('x_date', '=', today)], order='id desc', limit=1)
+
+
 def open_day(u):
     return DAY.search([('x_user_id', '=', u.id), ('x_state', '=', 'open')], order='id desc', limit=1)
 
@@ -146,6 +232,7 @@ def close_old(u):
         flags = (d.x_flags or '')
         flags += ('\n' if flags else '') + 'Day was not ended in the app.'
         d.write({'x_state': 'auto', 'x_flags': flags})
+        att_out(d, d.x_gps_last or d.x_start_at or now, 0, 0)
         d.message_post(body='Day not ended in the app - closed automatically.', subtype_xmlid='mail.mt_note')
 
 
@@ -178,7 +265,9 @@ def ser_day(d):
     if not d:
         return None
     vs = VIS.search([('x_day_id', '=', d.id)], order='x_in_at asc, id asc')
-    return {'id': d.id, 'date': d.x_date.strftime('%d-%m-%Y') if d.x_date else '', 'state': d.x_state, 'vehicle': d.x_vehicle or '',
+    return {'id': d.id, 'date': d.x_date.strftime('%d-%m-%Y') if d.x_date else '', 'state': d.x_state, 'kind': d.x_kind or 'field',
+            'kind_txt': KINDS.get(d.x_kind or 'field', ''), 'att_in': ist(d.x_att_id.check_in, '%I:%M %p') if d.x_att_id else '',
+            'att_out': ist(d.x_att_id.check_out, '%I:%M %p') if d.x_att_id and d.x_att_id.check_out else '', 'vehicle': d.x_vehicle or '',
             'vehicle_txt': VEH.get(d.x_vehicle or '', ''), 'beat': d.x_beat_txt or '', 'beat_ids': d.x_beat_ids.ids,
             'home': ist(d.x_home_at, '%I:%M %p') if d.x_home_at else '',
             'start': ist(d.x_start_at, '%I:%M %p'), 'start_reading': d.x_start_reading or 0, 'start_place': d.x_start_place or '',
@@ -241,7 +330,7 @@ try:
         veh = default_vehicle(u)
         zones = jparam('agw.fd.zones', '{}').get(str(u.id)) or []
         hist = DAY.search([('x_user_id', '=', u.id), ('x_state', '!=', 'open')], order='x_date desc, id desc', limit=10)
-        out = {'ok': True, 'me': u.name, 'day': ser_day(d), 'gps_n': d.x_gps_n if d else 0,
+        out = {'ok': True, 'me': u.name, 'day': ser_day(d), 'gate': not d, 'today': today.strftime('%A %d %b'), 'gps_n': d.x_gps_n if d else 0,
                'gps_last': ist(d.x_gps_last, '%I:%M %p') if d and d.x_gps_last else '', 'beats': [ser_beat(b) for b in beats], 'vehicle': veh,
                'last_close': {k: last_close(u, k) for k in VEH}, 'start_places': [z['name'] for z in zones],
                'rate': num(ICP.get_param('agw.fd.bike_rate') or 3),
@@ -291,6 +380,9 @@ try:
         else:
             if open_day(u):
                 raise UserError('Your day is already running. End it first.')
+            td = today_day(u)
+            if td and (td.x_kind or 'field') != 'field':
+                raise UserError('Today is already marked as %s. Call the office to change it.' % KINDS.get(td.x_kind, td.x_kind))
             veh = P.get('vehicle') or ''
             if veh not in VEH:
                 raise UserError('Pick the vehicle.')
@@ -328,7 +420,8 @@ try:
                             'x_start_at': now, 'x_start_reading': reading, 'x_start_place': place,
                             'x_start_lat': lat, 'x_start_lng': lng, 'x_start_acc': acc, 'x_start_map': mapurl(lat, lng),
                             'x_home_at': hat, 'x_home_lat': hlat, 'x_home_lng': hlng, 'x_home_map': mapurl(hlat, hlng) if hat else False,
-                            'x_device_id': dv.id, 'x_token': key, 'x_flags': '\n'.join(flags) or False})
+                            'x_device_id': dv.id, 'x_token': key, 'x_flags': '\n'.join(flags) or False, 'x_kind': 'field'})
+            att_in(u, d, hat if (hat and hat < now and (now - hat).total_seconds() < 6 * 3600) else now, hlat if hat else lat, hlng if hat else lng)
             aid = attach('x_agw_fd_day', d, 'Opening meter %s %s.jpg' % (reading, today.strftime('%d-%m-%Y')), pic)
             if hat:
                 d.message_post(body='Left home at %s %s' % (ist(hat, '%I:%M %p'), mapurl(hlat, hlng)), subtype_xmlid='mail.mt_note')
@@ -542,6 +635,7 @@ try:
                 'x_other': other, 'x_other_note': (P.get('other_note') or '').strip()[:120], 'x_diesel': diesel, 'x_total': total,
                 'x_flags': '\n'.join(flags) or False, 'x_gps_km': gkm}
         d.write(vals)
+        att_out(d, now, lat, lng)
         recount(d)
         miss = VIS.search([('x_day_id', '=', d.id), ('x_outcome', '=', 'paid'), ('x_receipt_id', '=', False)])
         if miss:
@@ -554,6 +648,44 @@ try:
             ist(now, '%I:%M %p'), place or '-', reading or '-', km, kma, food, bus, auto, hotel, other, total, diesel, mapurl(lat, lng)),
             attachment_ids=atts, subtype_xmlid='mail.mt_note')
         out = {'ok': True, 'day': ser_day(d)}
+
+    elif op in ('office', 'absent'):
+        dv = need_device()
+        u = dv.x_user_id
+        close_old(u)
+        td = today_day(u)
+        if td:
+            out = {'ok': True, 'day': ser_day(td), 'again': True}
+        else:
+            lat, lng, acc = gps()
+            if op == 'office' and not (lat or lng):
+                raise UserError('Location is off. Turn on location (GPS) and try again. लोकेशन चालू करें।')
+            reason = (P.get('reason') or '').strip()[:200]
+            d = DAY.create({'x_name': '%s · %s · %s' % (u.name, today.strftime('%d-%m-%Y'), KINDS[op]), 'x_user_id': u.id, 'x_date': today,
+                            'x_kind': op, 'x_state': 'approved', 'x_start_at': now, 'x_start_lat': lat, 'x_start_lng': lng,
+                            'x_start_acc': acc, 'x_start_map': mapurl(lat, lng), 'x_device_id': dv.id, 'x_beat_txt': KINDS[op],
+                            'x_flags': ('Reason: ' + reason) if reason else False})
+            if op == 'office':
+                att_in(u, d, now, lat, lng)
+                d.message_post(body='Office day marked by %s at %s. Location: %s (about %s m)' % (u.name, ist(now, '%I:%M %p'), mapurl(lat, lng), acc),
+                               subtype_xmlid='mail.mt_note')
+            else:
+                n = alert(u, 'Absent today', 'Marked absent in the app at %s.%s' % (ist(now, '%I:%M %p'), (' Reason: ' + reason) if reason else ''))
+                d.message_post(body='Absent marked by %s at %s.%s WhatsApp sent to %s.' % (u.name, ist(now, '%I:%M %p'), (' Reason: ' + reason) if reason else '', n),
+                               subtype_xmlid='mail.mt_note')
+            out = {'ok': True, 'day': ser_day(d)}
+
+    elif op == 'office_end':
+        dv = need_device()
+        u = dv.x_user_id
+        td = today_day(u)
+        if not td or td.x_kind != 'office':
+            raise UserError('No office day today.')
+        lat, lng, acc = gps()
+        att_out(td, now, lat, lng)
+        td.write({'x_end_at': now, 'x_end_lat': lat, 'x_end_lng': lng, 'x_end_acc': acc, 'x_end_map': mapurl(lat, lng)})
+        td.message_post(body='Office day ended at %s. %s' % (ist(now, '%I:%M %p'), mapurl(lat, lng)), subtype_xmlid='mail.mt_note')
+        out = {'ok': True, 'day': ser_day(td)}
 
     else:
         out = {'ok': False, 'error': 'Unknown request'}

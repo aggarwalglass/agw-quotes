@@ -114,6 +114,10 @@ async function dayHome() {
   try {
     const j = await fdApi('state'); FD.st = j; S.me = j.me; setWho();
     const d = j.day;
+    FD.gate = !!j.gate;
+    if (j.gate && !fdHomeAt() && !FD.field) return gateScreen();
+    if (d && d.kind === 'office') { gpsStop(); return officeDay(d); }
+    if (d && d.kind === 'absent') { gpsStop(); return absentDay(d); }
     if (d && d.state === 'open') { gpsStart(); gpsFlush(true); return dayRunning(d); }
     if (!d && fdHomeAt()) { gpsStart(); gpsFlush(true); return startDay(); }
     gpsStop(); gpsFlush(true);
@@ -140,6 +144,49 @@ function dayDone(d) {
     '<p class="muted" style="margin:8px 0 0">The office checks and approves your expenses.</p></div>' + visitsHtml(d) + histHtml();
 }
 
+
+/* ---------- 19 Dec 2026: forced choice when the app opens (Field / Office / Absent) ----------
+   Nothing else opens until today is chosen. Office / Absent = no receipts today. Attendance goes into Odoo. */
+function gateScreen(msg) {
+  hideTabs(); setBack(null); $('#ttl').textContent = 'Today';
+  const first = (S.me || '').split(' ')[0];
+  app.innerHTML = '<div class="card"><div class="muted">' + esc((FD.st && FD.st.today) || '') + '</div><h2>' + (first ? esc(first) + ', what' : 'What') + ' is today? · आज क्या है?</h2>' + errBox(msg) +
+    '<p class="muted" style="margin-top:0">Choose before 10:45 AM. Your attendance is marked from here. · 10:45 से पहले चुनें।</p>' +
+    '<button class="gold" id="gF" style="text-align:left;padding:14px 16px"><div style="font-size:18px">🚗 Field day · फील्ड</div><div style="font-weight:400;font-size:13px">Pick vehicle and route, collect from route shops</div></button><div style="height:10px"></div>' +
+    '<button class="pri" id="gO" style="text-align:left;padding:14px 16px"><div style="font-size:18px">🏢 Office day · ऑफिस</div><div style="font-weight:400;font-size:13px">Present in office – no receipts today</div></button><div style="height:10px"></div>' +
+    '<button class="ghost" id="gA" style="text-align:left;padding:14px 16px"><div style="font-size:18px">🏠 Absent · छुट्टी</div><div style="font-weight:400;font-size:13px">Not working today – Lakshay and Vidhi are told</div></button></div>';
+  $('#gF').onclick = () => { FD.field = true; morningPunch(); };
+  $('#gO').onclick = async () => {
+    if (!confirm('Mark today as an OFFICE day?\nYou cannot cut receipts today.\nआज ऑफिस डे? आज रसीद नहीं कटेगी।')) return;
+    fdBusy($('#gO'), 'Getting location…');
+    try { const pos = await fdPos(); await fdApi('office', pos, 1); FD.gate = false; dayHome(); } catch (e) { gateScreen(e.message); }
+  };
+  $('#gA').onclick = async () => {
+    const reason = prompt('Mark today as ABSENT?\nReason (optional) · छुट्टी का कारण:', '');
+    if (reason === null) return;
+    fdBusy($('#gA'), 'Saving…');
+    let pos = {}; try { pos = await fdPos(); } catch (e) {}
+    try { await fdApi('absent', Object.assign({ reason }, pos), 1); FD.gate = false; dayHome(); } catch (e) { gateScreen(e.message); }
+  };
+}
+function officeDay(d, msg) {
+  showTab('day'); setBack(null); fdHomeClear();
+  app.innerHTML = '<div class="card"><h2>🏢 Office day ✓</h2>' + errBox(msg) + '<div class="sum2"><div>Present from</div><div class="v">' + esc(d.att_in || d.start || '-') + '</div>' +
+    '<div>Left office</div><div class="v">' + esc(d.att_out || '–') + '</div></div>' +
+    '<div class="err" style="margin-top:10px">No receipts today – it is an office day. · आज ऑफिस डे है, रसीद नहीं कटेगी।</div>' +
+    (d.att_out ? '' : '<button class="pri" id="oe">End office day · ऑफिस से निकल रहे हैं</button>') + '</div>' + histHtml();
+  if ($('#oe')) $('#oe').onclick = async () => {
+    if (!confirm('End the office day now?')) return;
+    fdBusy($('#oe'), 'Saving…'); let pos = {}; try { pos = await fdPos(); } catch (e) {}
+    try { const j = await fdApi('office_end', pos, 1); officeDay(j.day); } catch (e) { officeDay(d, e.message); }
+  };
+}
+function absentDay(d) {
+  showTab('day'); setBack(null); fdHomeClear();
+  app.innerHTML = '<div class="card"><h2>🏠 Absent today</h2><p>Marked at ' + esc(d.start || '') + '. Lakshay and Vidhi have been told.' + (d.flags ? '<br>' + esc(d.flags) : '') + '</p>' +
+    '<p class="muted">No receipts today. If this is a mistake, call the office.</p></div>' + histHtml();
+}
+
 /* ---------- Morning punch-in from home ---------- */
 function morningPunch(msg) {
   showTab('day'); setBack(null);
@@ -149,6 +196,7 @@ function morningPunch(msg) {
     '<button class="gold" id="punch">\uD83C\uDFCD\uFE0F Punch in \u2013 leaving for work</button>' +
     '<div style="height:10px"></div><button class="ghost" id="skip">Start the day directly</button></div>' + histHtml();
   $('#skip').onclick = () => startDay();
+  if (FD.gate) { app.insertAdjacentHTML('beforeend', '<button class="ghost" id="tog">← Not a field day</button>'); $('#tog').onclick = () => { FD.field = false; gateScreen(); }; }
   $('#punch').onclick = async () => {
     fdBusy($('#punch'), 'Getting location\u2026');
     let pos; try { pos = await fdPos(); } catch (e) { return morningPunch(e.message); }
@@ -171,7 +219,8 @@ function startDay(msg) {
     '<div id="meterbox"><label>Opening meter reading *</label><input id="rd" type="number" inputmode="numeric" placeholder="e.g. 45210" value="' + esc(FD.reading) + '">' +
     (lc ? '<div class="muted">Last closing reading: ' + lc + '</div>' : '') + fdCam('mph', 'Photo of the meter', true) + '</div>' +
     '<p class="muted">Start only from ' + esc((j.start_places || []).join(' or ') || 'your start place') + '. Your location is checked.</p>' +
-    '<button class="gold" id="go">Start day</button></div>' + histHtml();
+    '<button class="gold" id="go">Start day</button></div>' + (FD.gate && !fdHomeAt() ? '<button class="ghost" id="tog">← Not a field day</button>' : '') + histHtml();
+  if ($('#tog')) $('#tog').onclick = () => { FD.field = false; gateScreen(); };
   fdChips($('#veh'), [['bike', 'Bike'], ['car', 'Company car'], ['bus', 'Bus'], ['other', 'Other']], FD.veh, v => { FD.veh = v; FD.reading = $('#rd').value; startDay(); });
   $('#meterbox').classList.toggle('hidden', !(FD.veh === 'bike' || FD.veh === 'car'));
   const bx = $('#beats');
@@ -200,7 +249,7 @@ function startDay(msg) {
       const ph = meter ? await fdPhoto(FD.pic) : {};
       gpsStart();
       await fdApi('start', Object.assign({ key: rnd(32), vehicle: FD.veh, beats: FD.beats.join(','), other: FD.other ? 1 : 0, other_txt: FD.otherTxt, reading: FD.reading || 0, home_at: fdHomeAt() || '', home_lat: store.get('fd_home_lat') || '', home_lng: store.get('fd_home_lng') || '' }, pos, ph), 1);
-      FD.pic = ''; FD.reading = ''; dayHome();
+      FD.pic = ''; FD.reading = ''; FD.gate = false; FD.field = false; dayHome();
     } catch (e) { startDay(e.message); }
   };
 }

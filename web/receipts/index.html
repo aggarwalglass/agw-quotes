@@ -183,7 +183,11 @@ async function home() {
   showTab('rec'); setBack(null);
   app.innerHTML = '<div id="tgt" class="card"><span class="spin"></span>Checking your next vehicle…</div><div class="card"><button class="gold" id="new">+ New receipt / नई रसीद</button></div><div id="mine" class="card"><span class="spin"></span>Loading your receipts…</div>';
   loadTarget();
-  $('#new').onclick = () => { S.fromVisit = false; S.client = null; S.mode = 'cash'; S.amount = ''; S.photo = ''; S.shot = ''; S.key = rnd(32); getGeo(); pickClient(); };
+  const kd = (typeof FD !== 'undefined' && FD.st && FD.st.day) ? FD.st.day.kind : '';
+  if (kd === 'office' || kd === 'absent') $('#new').outerHTML = '<div class="err" style="margin:0">' + (kd === 'office' ? 'Office day today – no receipts. · आज ऑफिस डे है, रसीद नहीं कटेगी।' : 'Absent today – no receipts.') + '</div>';
+  else if (typeof FD !== 'undefined' && FD.st && !FD.st.day) $('#new').outerHTML = '<button class="gold" id="new2">Choose today first (Day tab) · पहले आज का दिन चुनें</button>';
+  if ($('#new2')) $('#new2').onclick = dayHome;
+  if ($('#new')) $('#new').onclick = () => { S.fromVisit = false; S.client = null; S.mode = 'cash'; S.amount = ''; S.photo = ''; S.shot = ''; S.key = rnd(32); getGeo(); pickClient(); };
   try {
     const j = await api('mine');
     S.me = j.me; setWho();
@@ -254,8 +258,10 @@ function pickClient() {
     try {
       const j = await api('clients', { q });
       if (my !== seq) return;
+      S.rt = { kind: j.kind, route: j.route, other: j.other };
       if (!j.clients.length) { $('#res').innerHTML = '<p class="muted">No client found in your list. New clients are added by the office.</p>'; return; }
-      $('#res').innerHTML = j.clients.map((c, i) => '<div class="cl" data-i="' + i + '"><div><b>' + esc(c.name) + '</b><div class="muted">' + esc(c.city) + (c.phone ? ' · ' + esc(c.phone) : '') + '</div></div>' +
+      $('#res').innerHTML = (j.route && !q ? '<p class="muted" style="margin:4px 0">Today\'s route: <b>' + esc(j.route) + '</b>. Cash / cheque only from these shops, at the shop. UPI / NEFT: search any client.</p>' : '') +
+        j.clients.map((c, i) => '<div class="cl" data-i="' + i + '"><div><b>' + esc(c.name) + '</b>' + (c.route ? ' <span class="pill ok" style="font-size:11px">On route</span>' : '') + '<div class="muted">' + esc(c.city) + (c.phone ? ' · ' + esc(c.phone) : '') + '</div></div>' +
         '<div class="bal">' + (c.balance > 0 ? '<span class="muted">Due</span><br><b>' + inr(c.balance) + '</b>' : (c.balance < 0 ? '<span class="muted">Advance</span><br>' + inr(-c.balance) : '')) + '</div></div>').join('');
       app.querySelectorAll('.cl').forEach(el => el.onclick = () => { S.client = j.clients[+el.dataset.i]; amountStep(); });
     } catch (e) { if (my === seq) $('#res').innerHTML = errBox(e.message); }
@@ -272,13 +278,18 @@ function amountStep(msg) {
     '<div class="card"><h2>2. Amount and mode</h2>' + errBox(msg) +
     '<label>Amount received (₹)</label><input id="amt" type="number" inputmode="decimal" min="1" step="0.01" value="' + esc(S.amount) + '" placeholder="0">' +
     '<div id="words" class="muted" style="margin-top:4px"></div>' +
-    '<label>Mode</label><div class="row modes"><button data-m="cash">Cash</button><button data-m="cheque">Cheque</button><button data-m="upi">UPI</button></div>' +
+    '<label>Mode</label><div class="row modes"><button data-m="cash">Cash</button><button data-m="cheque">Cheque</button><button data-m="upi">UPI / NEFT</button></div>' +
     '<div id="chq" class="hidden"><label>Cheque no.</label><input id="cno" inputmode="numeric" maxlength="12"><label>Bank</label><input id="cbank" maxlength="40" placeholder="e.g. HDFC, SBI"><label>Cheque date / चेक की तारीख (PDC: date written on the cheque)</label><input id="cdate" type="date"></div>' +
     '<div id="upi" class="hidden"><label>Payment screenshot from the client (required)</label><input id="shot" type="file" accept="image/*"><div id="shotprev"></div><label>UPI ref / UTR (optional)</label><input id="utr" maxlength="30"></div>' +
     '<label>Note (optional)</label><input id="note" maxlength="200">' +
     '<div style="height:14px"></div><button class="pri" id="next">Next</button></div><button class="ghost" id="back">Back</button>';
   const setMode = m => { S.mode = m; app.querySelectorAll('.modes button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); $('#chq').classList.toggle('hidden', m !== 'cheque'); $('#upi').classList.toggle('hidden', m !== 'upi'); $('#next').textContent = m === 'upi' ? 'Save receipt' : 'Next: client signs'; };
-  app.querySelectorAll('.modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+  const offRoute = S.rt && S.rt.kind === 'field' && !S.rt.other && c.route === false;
+  app.querySelectorAll('.modes button').forEach(b => {
+    if (offRoute && b.dataset.m !== 'upi') { b.disabled = true; b.style.opacity = .4; b.onclick = null; return; }
+    b.onclick = () => setMode(b.dataset.m);
+  });
+  if (offRoute) { S.mode = 'upi'; $('.modes').insertAdjacentHTML('afterend', '<div class="muted" style="margin-top:6px">Not on today\'s route – only UPI / NEFT. · रूट से बाहर – सिर्फ़ UPI/NEFT.</div>'); }
   setMode(S.mode);
   $('#amt').oninput = () => { S.amount = $('#amt').value; $('#words').textContent = +S.amount > 0 ? inr(S.amount) : ''; };
   $('#amt').oninput();
@@ -422,13 +433,13 @@ function cancelWire(r, back) {
 
 /* ---------- tabs ---------- */
 function showTab(t) {
-  const n = $('#tabs'); n.classList.remove('hidden');
+  const n = $('#tabs'); n.classList.toggle('hidden', !!(typeof FD !== 'undefined' && FD.gate));
   n.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('#ttl').textContent = { day: 'My day', rec: 'Receipts', grp: 'Data Groups', led: 'Ledger', age: 'Ageing' }[t];
   window.scrollTo(0, 0);
 }
 function hideTabs() { $('#tabs').classList.add('hidden'); }
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => ({ day: dayHome, rec: home, grp: groups, led: parties, age: ageingScreen })[b.dataset.t]());
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => (typeof FD !== 'undefined' && FD.gate) ? dayHome() : ({ day: dayHome, rec: home, grp: groups, led: parties, age: ageingScreen })[b.dataset.t]());
 const LS = { q: '', sort: 'high', zero: false, aq: '', asort: 'old' };
 const r0 = v => inr(Math.round(v));
 const money = v => (v < 0 ? '<span class="cr">' + inr(-v) + ' Adv</span>' : '<b>' + inr(v) + '</b>');

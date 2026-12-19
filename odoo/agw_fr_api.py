@@ -8,6 +8,10 @@
 # so Sunil and Sandeep no longer need Odoo users (their users are archived; the user records stay for links).
 # 8 Dec 2026: op cancel (own receipt, within 2 minutes; after that only Lakshay in Odoo). Cash: the collection-day entry is made by
 # automation 268 on every new receipt (client credited that day, money in "Cash with <collector>").
+# 19 Dec 2026 (one-app system): receipts follow today's choice in the Day tab (x_agw_fd_day.x_kind):
+#   nothing chosen / Office / Absent = no receipts; Field day = UPI/NEFT for any own shop from anywhere, Cash and
+#   Cheque only for shops on today's route (x_agw_fd_beat) and only near the shop (shop location = partner
+#   latitude/longitude; the first cash/cheque receipt with good GPS saves it; ICP agw.fr.near_m, default 300 m).
 # GET only (Odoo refuses outside POST); signature / photo / screenshot come in pieces (op chunk).
 P = request.params
 op = (P.get('op') or '').strip()
@@ -90,6 +94,28 @@ def chunks_take(tok):
 
 def client_dom(u):
     return [('agw_salesperson_ids', 'in', [u.id]), ('active', '=', True)]
+
+
+# ---------- 19 Dec 2026: today's day and route (one-app system) ----------
+def kmd(lat1, lng1, lat2, lng2):
+    dy = (lat1 - lat2) * 111.32
+    dx = (lng1 - lng2) * 111.32 * 0.864
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def today_day(u):
+    td = (now + datetime.timedelta(hours=5, minutes=30)).date()
+    return SU['x_agw_fd_day'].search([('x_user_id', '=', u.id), ('x_date', '=', td)], order='id desc', limit=1)
+
+
+def route_ids(d):
+    if not d or (d.x_kind or 'field') != 'field':
+        return set()
+    return set(d.x_beat_ids.mapped('x_partner_ids').ids)
+
+
+def on_route(p, rids):
+    return p.id in rids or p.commercial_partner_id.id in rids
 
 
 def ser_client(p):
@@ -323,8 +349,20 @@ try:
                 dom += ['|', ('phone', 'ilike', qd[-10:]), ('phone_sanitized', 'ilike', qd[-10:])]
             else:
                 dom += ['|', ('name', 'ilike', q), ('city', 'ilike', q)]
-        ps = SU['res.partner'].search(dom, order='name asc', limit=40)
-        out = {'ok': True, 'clients': [ser_client(p) for p in ps], 'me': dv.x_user_id.name}
+        d = today_day(dv.x_user_id)
+        rids = route_ids(d)
+        if not q and rids:
+            ps = SU['res.partner'].search(dom + ['|', ('id', 'in', list(rids)), ('commercial_partner_id', 'in', list(rids))], order='city asc, name asc')
+        else:
+            ps = SU['res.partner'].search(dom, order='name asc', limit=40)
+        rows = []
+        for p in ps:
+            c = ser_client(p)
+            c['route'] = on_route(p, rids)
+            rows.append(c)
+        rows.sort(key=lambda r: (not r['route'], (r['city'] or '').lower(), r['name'].lower()))
+        out = {'ok': True, 'clients': rows, 'me': dv.x_user_id.name, 'kind': (d.x_kind or 'field') if d else '',
+               'route': d.x_beat_txt if d and (d.x_kind or 'field') == 'field' else '', 'other': bool(d) and (d.x_kind or 'field') == 'field' and not d.x_beat_ids}
 
     elif op == 'mine':
         dv = need_device()
@@ -376,6 +414,41 @@ try:
             mode = P.get('mode') or ''
             if mode not in MODES:
                 raise UserError('Pick Cash, Cheque or UPI.')
+            d = today_day(u)
+            kind = (d.x_kind or 'field') if d else ''
+            if not d:
+                raise UserError('First choose today in the Day tab: Field, Office or Absent. पहले Day टैब में आज का दिन चुनें।')
+            if kind != 'field':
+                raise UserError('Today is marked as %s - no receipts can be cut today. आज %s है, रसीद नहीं कटेगी।' % (
+                    'an Office day' if kind == 'office' else 'Absent', 'ऑफिस डे' if kind == 'office' else 'छुट्टी'))
+            near_note = ''
+            if mode in ('cash', 'cheque'):
+                rids = route_ids(d)
+                if d.x_beat_ids and not on_route(partner, rids):
+                    raise UserError('%s is not on today\'s route (%s). Cash and cheque only from today\'s route shops; UPI / NEFT can be taken from anyone. '
+                                    'यह दुकान आज के रूट में नहीं है - कैश/चेक सिर्फ़ रूट की दुकानों से।' % (partner.name, d.x_beat_txt or ''))
+                glat = float(P.get('lat') or 0)
+                glng = float(P.get('lng') or 0)
+                gacc = int(float(P.get('acc') or 0))
+                if not (glat or glng):
+                    raise UserError('Location is off. Turn on location (GPS) - cash and cheque need the shop location. लोकेशन चालू करें।')
+                shop = partner.commercial_partner_id
+                near = float(ICP.get_param('agw.fr.near_m') or 300)
+                if shop.partner_latitude or shop.partner_longitude:
+                    dist = kmd(glat, glng, shop.partner_latitude, shop.partner_longitude) * 1000
+                    if dist > near + min(gacc, 200):
+                        raise UserError('You are about %s from %s. Cash and cheque receipts only at the shop. Go to the shop, or take UPI / NEFT. '
+                                        'आप दुकान से लगभग %s दूर हैं - कैश/चेक की रसीद दुकान पर ही कटेगी।' % (
+                                            ('%s km' % round(dist / 1000.0, 1)) if dist >= 1000 else ('%s m' % int(dist)), shop.name,
+                                            ('%s km' % round(dist / 1000.0, 1)) if dist >= 1000 else ('%s m' % int(dist))))
+                    near_note = 'At the shop (about %s m from the saved shop location).' % int(dist)
+                elif gacc and gacc <= 100:
+                    shop.write({'partner_latitude': glat, 'partner_longitude': glng})
+                    near_note = 'Shop location saved from this receipt (first cash/cheque receipt with GPS).'
+                else:
+                    near_note = 'Shop location not known yet and GPS was weak (%s m) - not saved.' % gacc
+                if not d.x_beat_ids:
+                    near_note += ' Day without a route (Other / local).'
             amt = round(float(P.get('amount') or 0), 2)
             if amt <= 0 or amt > 50000000:
                 raise UserError('Enter the amount.')
@@ -428,6 +501,8 @@ try:
                 lines.append('UPI ref: %s' % r.x_utr)
             if r.x_map:
                 lines.append('Location: %s (accuracy about %s m)' % (r.x_map, acc))
+            if near_note:
+                lines.append(near_note)
             r.message_post(body='\n'.join(lines) + pay_txt, attachment_ids=atts, subtype_xmlid='mail.mt_note')
             # WhatsApp receipt to the client
             when = ist(now)
