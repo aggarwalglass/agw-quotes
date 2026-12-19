@@ -167,11 +167,61 @@ function waiting() {
   $('#chk').onclick = start;
 }
 
+
+/* ---------- 19 Dec 2026 (Lakshay): phone settings are mandatory – the app does not open without them ----------
+   Location "Allow all the time", GPS on, notifications allowed, battery optimisation off for the app.
+   Needs the AGW Receipts app build 4 or later (native AgwDevice plugin). Checked on opening and every time the app comes back. */
+const APK_URL = 'https://github.com/aggarwalglass/agw-quotes/releases/download/receipts-build-4/AGW-Receipts.apk';
+const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const hasAgwd = () => isNative() && window.Capacitor.isPluginAvailable && window.Capacitor.isPluginAvailable('AgwDevice');
+const agwd = (m, o) => window.Capacitor.nativePromise('AgwDevice', m, o || {});
+let PC_OK = false;
+async function phoneCheck() {
+  if (!hasAgwd()) {
+    hideTabs(); setBack(null); $('#ttl').textContent = 'Update needed';
+    app.innerHTML = '<div class="card"><h2>Install the new AGW Receipts app</h2>' +
+      '<p>This app needs the new version to work. · ऐप चलाने के लिए नया वर्ज़न इंस्टॉल करें।</p>' +
+      '<ol style="padding-left:20px;line-height:1.6"><li>Give any cash / cheque you hold to the office first.</li><li>Uninstall this AGW Receipts app.</li><li>Download and install the new app from the button below.</li><li>Open it – the office approves your phone once.</li></ol>' +
+      '<a class="gold" style="display:block;text-align:center;text-decoration:none;padding:14px;border-radius:12px" href="' + APK_URL + '">⬇ Download new app</a></div>';
+    PC_OK = false; return false;
+  }
+  let st;
+  try { st = await agwd('status'); } catch (e) { st = null; }
+  if (!st) return true;
+  const items = [
+    ['location', st.location, 'Location permission', 'लोकेशन की अनुमति', 'askLocation', 'Allow'],
+    ['always', st.always, 'Location: "Allow all the time"', 'लोकेशन: "हमेशा अनुमति दें"', 'askLocation', 'Open settings → Location → Allow all the time'],
+    ['gps', st.gps, 'GPS / Location switched on', 'GPS चालू करें', 'openGps', 'Turn on'],
+    ['notifications', st.notifications, 'Notifications allowed', 'नोटिफ़िकेशन की अनुमति', 'askNotifications', 'Allow'],
+    ['battery', st.battery, 'Battery: no restriction for this app', 'बैटरी: इस ऐप पर कोई रोक नहीं', 'askBattery', 'Allow (Unrestricted)']
+  ];
+  const miss = items.filter(i => !i[1]);
+  if (!miss.length) { PC_OK = true; return true; }
+  PC_OK = false;
+  hideTabs(); setBack(null); $('#ttl').textContent = 'Phone settings';
+  app.innerHTML = '<div class="card"><h2>Turn these on to use the app</h2><p class="muted" style="margin-top:0">The app works only when all of these are on. · ये सब चालू किए बिना ऐप नहीं चलेगा।</p>' +
+    items.map(i => '<div class="it" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #eee"><div><div class="n">' + (i[1] ? '✅ ' : '❌ ') + esc(i[2]) + '</div><div class="muted">' + esc(i[3]) + '</div></div>' +
+      (i[1] ? '' : '<button class="pri" data-m="' + i[4] + '" style="width:auto;padding:8px 12px;font-size:13px">' + esc(i[5].split(' → ')[0] === 'Open settings' ? 'Open settings' : i[5]) + '</button>') + '</div>').join('') +
+    (miss.some(i => i[0] === 'always') && st.location ? '<p class="muted" style="margin-top:10px">In settings: <b>Permissions → Location → Allow all the time</b>, then come back.</p>' : '') +
+    (miss.some(i => i[0] === 'battery') ? '<p class="muted">If the battery button does not work: Settings → Apps → AGW Receipts → Battery → <b>Unrestricted</b>.</p>' : '') +
+    '<button class="ghost" id="pcre" style="margin-top:8px">I have turned them on – check again</button></div>';
+  app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => agwd(b.dataset.m).catch(() => {}));
+  $('#pcre').onclick = start;
+  return false;
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !TOKEN) return;
+  if (!hasAgwd()) return;
+  const was = PC_OK;
+  const ok = await phoneCheck();
+  if (ok && !was) start();
+});
+
 async function start() {
   try {
     const j = await api('status');
     S.me = j.name || ''; setWho();
-    if (j.status === 'approved') return dayHome();
+    if (j.status === 'approved') { if (!(await phoneCheck())) return; return dayHome(); }
     if (j.status === 'requested') return waiting();
     if (j.status === 'revoked') { app.innerHTML = '<div class="card"><h2>This phone is blocked</h2><p>Contact the office.</p></div>'; return; }
     setup();

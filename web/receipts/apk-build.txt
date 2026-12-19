@@ -1,3 +1,4 @@
 AGW Receipts APK build trigger.
 build 3 — 2026-12-10 — proper adaptive launcher icon (fixes missing icon on home screen / app drawer).
 build 4 — 2026-12-19 — AgwDevice plugin: location always / GPS / notifications / battery are mandatory (checked by the app)
+build 4 retry (Maven 429)
