@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AGW Leads">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>AGW Leads</title>
+<style>
+  :root{ --bg:#f3f4f6; --card:#fff; --ink:#111; --mut:#6b7280; --line:#e5e7eb; --gold:#c69a3a; --ok:#16a34a; --warn:#b45309; --bad:#dc2626; --blue:#2563eb; }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:16px}
+  body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+  .hd{position:sticky;top:0;z-index:20;background:#111;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;gap:10px}
+  .hd img{height:26px} .hd .t{font-weight:700;font-size:16px} .hd .sp{flex:1}
+  .hd button{background:#2a2a2a;color:#fff;border:0;border-radius:9px;padding:7px 10px;font-size:13px}
+  .wrap{max-width:640px;margin:0 auto;padding:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+  label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px;font-weight:600}
+  .req:after{content:" *";color:var(--bad)}
+  input,select,textarea{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:11px;font-size:16px;background:#fff;color:var(--ink)}
+  textarea{min-height:76px;resize:vertical}
+  .btn{display:block;width:100%;padding:14px;border:0;border-radius:12px;background:#111;color:#fff;font-size:16px;font-weight:700;margin-top:14px}
+  .btn:disabled{opacity:.5} .btn.g{background:var(--ok)} .btn.ghost{background:#eef0f2;color:#111}
+  .muted{color:var(--mut);font-size:13px}
+  .seg{display:flex;gap:6px;flex-wrap:wrap} .seg button{flex:1;min-width:30%;padding:11px 6px;border:1px solid #d1d5db;background:#fff;border-radius:10px;font-size:14px;font-weight:600;color:#374151}
+  .seg button.on{background:#111;color:#fff;border-color:#111}
+  .dash{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 4px}
+  .dash div{background:#fff;border:2px solid var(--line);border-radius:13px;padding:10px 8px;text-align:center;cursor:pointer}
+  .dash div.on{border-color:#111}
+  .dash b{display:block;font-size:24px;line-height:1.1}
+  .dash span{font-size:12px;color:var(--mut);font-weight:600}
+  .lead{display:block;background:#fff;border:1px solid var(--line);border-radius:13px;padding:12px;margin:9px 0;text-decoration:none;color:inherit}
+  .lead .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .lead .nm{font-weight:700;font-size:15px}
+  .lead .mt{font-size:12.5px;color:var(--mut);margin-top:3px}
+  .lead .rk{font-size:13px;color:#374151;margin-top:6px;background:#f9fafb;border-radius:8px;padding:6px 8px;border:1px solid #f1f1f1}
+  .pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
+  .s-working{background:#dcfce7;color:#166534}.s-untouched{background:#fef3c7;color:#92400e}.s-stale{background:#fee2e2;color:#991b1b}
+  .s-won{background:#dbeafe;color:#1e40af}.s-lost{background:#e5e7eb;color:#374151}
+  .stage{font-size:12px;font-weight:700;color:#111;background:#f3f4f6;border-radius:6px;padding:2px 7px;margin-top:5px;display:inline-block}
+  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:25;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+  .tabbar button{flex:1;background:none;border:0;padding:10px 4px;color:var(--mut);font-size:12px;font-weight:600}
+  .tabbar button.on{color:#111} .tabbar .ic{display:block;font-size:19px;line-height:1.1}
+  .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:11px 16px;border-radius:12px;font-size:14px;z-index:60;max-width:88%;text-align:center}
+  .back{background:none;border:0;color:#111;font-size:15px;font-weight:700;padding:4px 0}
+  .hide{display:none}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed #eee;font-size:14px}
+  .kv:last-child{border-bottom:0} .kv .k{color:var(--mut)}
+  .tl{border-left:3px solid #e5e7eb;margin-left:6px;padding-left:12px}
+  .tl .it{position:relative;margin:0 0 12px}
+  .tl .it:before{content:"";position:absolute;left:-18px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--gold)}
+  .tl .at{font-size:11.5px;color:var(--mut)} .tl .tx{font-size:14px;white-space:pre-wrap;margin-top:2px}
+  .search input{margin:4px 0 2px}
+  h3{margin:2px 0 4px;font-size:17px}
+</style>
+</head>
+<body>
+<div class="hd"><img src="logo.png" alt="AGW" onerror="this.style.display='none'"><span class="t" id="ttl">AGW Leads</span><span class="sp"></span><button id="refresh">↻</button></div>
+<div class="wrap" id="app"></div>
+<div class="tabbar hide" id="tabbar">
+  <button data-t="leads" class="on" onclick="go('leads')"><span class="ic">📋</span>My Leads</button>
+  <button data-t="new" onclick="go('new')"><span class="ic">＋</span>Add Lead</button>
+</div>
+<script>
+const API='https://aggarwal-glass.sh-spectre.com/website/action/agw-leads-api';
+const LS=localStorage, $=s=>document.querySelector(s), app=$('#app');
+let DEV=LS.getItem('agw_leads_dev')||'', ME=LS.getItem('agw_leads_me')||'';
+let MASTERS=null, DATA=null, VIEW='leads', FILT=LS.getItem('agw_leads_f')||'all', Q='';
+const ST={working:'Working',untouched:'Untouched',stale:'No work 7+ days',won:'Won',lost:'Lost'};
+
+function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function toast(m,ms=2600){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),ms);}
+async function api(op,params={}){
+  const u=new URL(API); u.searchParams.set('op',op); if(DEV)u.searchParams.set('d',DEV);
+  for(const k in params){const v=params[k]; if(v!==undefined&&v!==null&&v!=='')u.searchParams.set(k,v);}
+  try{const r=await fetch(u.toString(),{cache:'no-store'});return await r.json();}catch(e){return {ok:false,error:'No internet — try again'};}
+}
+
+/* ---------- phone setup ---------- */
+function showSetup(msg){
+  $('#tabbar').classList.add('hide');
+  app.innerHTML=`<div class="card"><h3>Set up this phone</h3>
+    <p class="muted">One time only. Lakshay sir approves your phone, then you can add leads here.</p>
+    <label class="req">Who are you?</label>
+    <div class="seg" id="who"><button data-w="sneha">Sneha</button><button data-w="kamalpreet">Kamalpreet</button></div>
+    <label class="req">Your mobile number</label>
+    <input id="mob" type="tel" inputmode="numeric" placeholder="10-digit mobile">
+    <button class="btn" id="reg">Register this phone</button>
+    ${msg?`<p class="muted" style="color:var(--warn);margin-top:10px">${esc(msg)}</p>`:''}</div>`;
+  let who='';
+  document.querySelectorAll('#who button').forEach(b=>b.onclick=()=>{who=b.dataset.w;document.querySelectorAll('#who button').forEach(x=>x.classList.toggle('on',x===b));});
+  $('#reg').onclick=async()=>{
+    const mob=($('#mob').value||'').replace(/\D/g,'');
+    if(!who)return toast('Tap your name'); if(mob.length<10)return toast('Enter your 10-digit mobile');
+    $('#reg').disabled=true;$('#reg').textContent='Registering…';
+    if(!DEV)DEV='la'+Date.now()+Math.random().toString(36).slice(2,14)+Math.random().toString(36).slice(2,10);
+    const r=await api('register',{who,mobile:mob});
+    if(r&&r.ok){LS.setItem('agw_leads_dev',DEV);ME=r.me||'';LS.setItem('agw_leads_me',ME);showWaiting();}
+    else{DEV='';$('#reg').disabled=false;$('#reg').textContent='Register this phone';toast((r&&r.error)||'Failed');}
+  };
+}
+function showWaiting(){
+  $('#tabbar').classList.add('hide');
+  app.innerHTML=`<div class="card" style="text-align:center"><div style="font-size:40px">⏳</div><h3>Waiting for approval</h3>
+    <p class="muted">Registered${ME?' as <b>'+esc(ME)+'</b>':''}. Once Lakshay sir approves this phone, tap below.</p>
+    <button class="btn g" id="chk">I'm approved — continue</button>
+    <button class="btn ghost" id="again">Register again</button></div>`;
+  $('#chk').onclick=async()=>{const s=await api('status');if(s&&s.status==='approved')boot();else toast(s&&s.status==='revoked'?'This phone is blocked':'Not approved yet');};
+  $('#again').onclick=()=>{DEV='';LS.removeItem('agw_leads_dev');showSetup('');};
+}
+async function boot(){
+  if(!DEV)return showSetup('');
+  const s=await api('status');
+  if(!s||!s.ok)return showSetup((s&&s.error)||'Network issue — try again');
+  if(s.need_register){DEV='';LS.removeItem('agw_leads_dev');return showSetup('');}
+  if(s.status!=='approved')return s.status==='revoked'?showSetup('This phone was blocked. Ask the office.'):showWaiting();
+  ME=s.me||ME;LS.setItem('agw_leads_me',ME);$('#ttl').textContent='AGW Leads · '+ME;
+  $('#tabbar').classList.remove('hide');
+  if(!MASTERS){const m=await api('masters');if(m&&m.ok)MASTERS=m;}
+  go(VIEW);
+}
+function go(v,arg){VIEW=v;window.scrollTo(0,0);
+  document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.t===v));
+  if(v==='leads')renderLeads(); else if(v==='new')renderNew(); else if(v==='lead')renderLead(arg);
+}
+
+/* ---------- My leads + dashboard ---------- */
+async function renderLeads(){
+  app.innerHTML=`<div id="dash"></div><div class="search"><input id="q" placeholder="Search name / mobile / city…" value="${esc(Q)}"></div><div id="list"><div class="card muted">Loading…</div></div>`;
+  $('#q').oninput=()=>{Q=$('#q').value.trim().toLowerCase();drawList();};
+  const r=await api('leads');
+  if(!r||!r.ok){$('#list').innerHTML=`<div class="card" style="color:var(--bad)">${esc((r&&r.error)||'Could not load')}</div>`;if(r&&r.code==='not_approved')showWaiting();return;}
+  DATA=r; drawDash(); drawList();
+}
+function drawDash(){
+  const c=DATA.count;
+  const box=(k,label)=>`<div data-f="${k}" class="${FILT===k?'on':''}"><b>${c[k]||0}</b><span>${label}</span></div>`;
+  $('#dash').innerHTML=`<div class="dash">${box('all','All my leads')}${box('working','Working')}${box('untouched','Untouched')}${box('stale','No work '+DATA.stale_days+'+ days')}${box('won','Won')}${box('lost','Lost')}</div>
+    <div class="muted" style="margin:2px 2px 8px">Working = team updated it in the last ${DATA.stale_days} days. Tap a box to filter.</div>`;
+  document.querySelectorAll('.dash div').forEach(d=>d.onclick=()=>{FILT=d.dataset.f;LS.setItem('agw_leads_f',FILT);drawDash();drawList();});
+}
+function drawList(){
+  if(!DATA)return;
+  let L=DATA.leads.filter(l=>FILT==='all'||l.status===FILT);
+  if(Q)L=L.filter(l=>(l.name+' '+l.mobile+' '+l.city+' '+l.who).toLowerCase().includes(Q));
+  if(!L.length){$('#list').innerHTML='<div class="card muted">No leads here.</div>';return;}
+  $('#list').innerHTML=L.map(l=>`<a class="lead" href="#" onclick="go('lead',${l.id});return false">
+    <div class="top"><span class="nm">${esc(l.name)}</span><span class="pill s-${l.status}">${ST[l.status]||''}</span></div>
+    <div class="stage">${esc(l.stage)}</div>
+    <div class="mt">${esc([l.product,l.city,l.mobile].filter(Boolean).join(' · '))}</div>
+    <div class="mt">With ${esc(l.who)} · added ${esc(l.added)}${l.last?' · last work '+esc(l.last):''}${(l.status==='untouched'||l.status==='stale')?' · <b style="color:var(--bad)">'+l.days+' days no work</b>':''}</div>
+    ${l.remark?`<div class="rk">🗒 ${esc(l.remark)}</div>`:''}
+    ${l.next?`<div class="mt">⏰ Next follow-up: ${esc(l.next)}</div>`:''}
+  </a>`).join('');
+}
+
+/* ---------- lead detail ---------- */
+async function renderLead(id){
+  app.innerHTML=`<button class="back" onclick="go('leads')">‹ My Leads</button><div class="card muted">Loading…</div>`;
+  const r=await api('lead',{lead:id});
+  if(!r||!r.ok){app.innerHTML=`<button class="back" onclick="go('leads')">‹ My Leads</button><div class="card" style="color:var(--bad)">${esc((r&&r.error)||'Could not open')}</div>`;return;}
+  const l=r.lead;
+  app.innerHTML=`<button class="back" onclick="go('leads')">‹ My Leads</button>
+  <div class="card"><div class="top" style="display:flex;justify-content:space-between;gap:8px"><h3>${esc(l.name)}</h3><span class="pill s-${l.status}">${ST[l.status]||''}</span></div>
+    <div class="kv"><span class="k">Stage</span><b>${esc(l.stage)}</b></div>
+    <div class="kv"><span class="k">With</span><span>${esc(l.who)}</span></div>
+    <div class="kv"><span class="k">Product</span><span>${esc(l.product)}</span></div>
+    <div class="kv"><span class="k">Mobile</span><span>${l.mobile?'<a href="tel:'+esc(l.mobile)+'">'+esc(l.mobile)+'</a>':'—'}</span></div>
+    ${l.city?`<div class="kv"><span class="k">City</span><span>${esc(l.city)}</span></div>`:''}
+    ${l.arch?`<div class="kv"><span class="k">Architect</span><span>${esc(l.arch)}</span></div>`:''}
+    <div class="kv"><span class="k">Added</span><span>${esc(l.added)}</span></div>
+    <div class="kv"><span class="k">Last work</span><span>${l.last?esc(l.last):'<b style="color:var(--bad)">Not touched yet</b>'}</span></div>
+  </div>
+  ${(l.planned||[]).length?`<div class="card"><h3>Planned next</h3>${l.planned.map(a=>`<div class="kv"><span>${esc(a.what)}<div class="muted">${esc(a.who)}</div></span><span>${esc(a.due)}</span></div>`).join('')}</div>`:''}
+  <div class="card"><h3>All updates</h3>${(l.timeline||[]).length?'<div class="tl">'+l.timeline.map(t=>`<div class="it"><div class="at">${esc(t.at)} · ${esc(t.by)}</div><div class="tx">${esc(t.text)}</div></div>`).join('')+'</div>':'<div class="muted">No updates yet.</div>'}</div>`;
+}
+
+/* ---------- add lead ---------- */
+function renderNew(){
+  const M=MASTERS||{products:[],sources:[],cities:[],architects:[]};
+  const two=(M.sources||[]).length>1;
+  app.innerHTML=`<div class="card"><h3>Add a lead</h3>
+    ${two?`<label class="req">Lead type</label><div class="seg" id="src">${M.sources.map(s=>`<button data-s="${esc(s[0])}">${esc(s[1])}</button>`).join('')}</div>
+    <div id="archbox" class="hide"><label class="req">Architect</label><input id="arch" list="archlist" placeholder="Type architect name"><datalist id="archlist">${(M.architects||[]).map(a=>`<option value="${esc(a.name)}" data-id="${a.id}">`).join('')}</datalist></div>`:''}
+    <label class="req">Product</label><div class="seg" id="prod">${(M.products||[]).map(p=>`<button data-p="${p[0]}">${esc(p[1])}</button>`).join('')}</div>
+    <label class="req">Client name</label><input id="nm" placeholder="Name">
+    <label class="req">Client mobile</label><input id="mob" type="tel" inputmode="numeric" placeholder="10-digit mobile">
+    <label>City</label><input id="city" list="citylist" placeholder="Type city"><datalist id="citylist">${(M.cities||[]).map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>
+    <label>Address / site</label><input id="addr" placeholder="House, colony, area">
+    <label>Requirement</label><input id="req" placeholder="e.g. 6 windows, kitchen, shower glass">
+    <label>Remarks</label><textarea id="rem" placeholder="Anything the team should know"></textarea>
+    <button class="btn g" id="save">Add lead</button></div>`;
+  let src=two?'':((M.sources[0]||[])[0]||''), prod='';
+  document.querySelectorAll('#src button').forEach(b=>b.onclick=()=>{src=b.dataset.s;document.querySelectorAll('#src button').forEach(x=>x.classList.toggle('on',x===b));$('#archbox').classList.toggle('hide',src.indexOf('AR REF')!==0);});
+  document.querySelectorAll('#prod button').forEach(b=>b.onclick=()=>{prod=b.dataset.p;document.querySelectorAll('#prod button').forEach(x=>x.classList.toggle('on',x===b));});
+  $('#save').onclick=async()=>{
+    const name=$('#nm').value.trim(), mob=($('#mob').value||'').replace(/\D/g,'');
+    if(two&&!src)return toast('Choose Architect reference or General reference');
+    if(!prod)return toast('Choose the product');
+    if(!name)return toast('Enter client name'); if(mob.length<10)return toast('Enter client 10-digit mobile');
+    let arch='',arch_id='';
+    if(src.indexOf('AR REF')===0){arch=($('#arch').value||'').trim();if(!arch)return toast('Enter the architect name');
+      const o=[...document.querySelectorAll('#archlist option')].find(o=>o.value===arch);if(o)arch_id=o.dataset.id;}
+    $('#save').disabled=true;$('#save').textContent='Saving…';
+    const r=await api('new_lead',{source:src,product:prod,name,mobile:mob,city:$('#city').value.trim(),address:$('#addr').value.trim(),
+      requirement:$('#req').value.trim(),remarks:$('#rem').value.trim(),arch,arch_id});
+    if(r&&r.ok){
+      if(r.duplicate){toast(r.msg,5000);}else{toast('Lead added ✓ — the team has it now');}
+      MASTERS=null;const m=await api('masters');if(m&&m.ok)MASTERS=m;
+      if(r.lead_id)go('lead',r.lead_id);else go('leads');
+    }else{$('#save').disabled=false;$('#save').textContent='Add lead';toast((r&&r.error)||'Could not save');}
+  };
+}
+
+$('#refresh').onclick=()=>{MASTERS=null;boot();};
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}
+boot();
+</script>
+</body>
+</html>
