@@ -47,12 +47,19 @@ jobs:
           add = ('    <uses-permission android:name="android.permission.CAMERA" />\n'
                  '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n'
                  '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n'
-                 '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n')
+                 '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n'
+                 '    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />\n'
+                 '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
+                 '    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n')
           if 'android.permission.CAMERA' not in s:
               s = s.replace('<application', add + '    <application', 1)
           open(p, 'w').write(s)
           PY
           grep -n "permission" $M
+          # 19 Dec 2026: AgwDevice plugin (location always / GPS / notifications / battery checks are mandatory in the app)
+          MA=$(find android/app/src/main/java -name MainActivity.java | head -1)
+          cp "$GITHUB_WORKSPACE/android-extra/receipts/MainActivity.java" "$MA"
+          cp "$GITHUB_WORKSPACE/android-extra/receipts/AgwDevicePlugin.java" "$(dirname "$MA")/AgwDevicePlugin.java"
           pip install --quiet --break-system-packages pillow || pip install --quiet pillow
           python3 "$GITHUB_WORKSPACE/scripts/android_icons.py" www/logo.png android/app/src/main/res '#FFFFFF'
           if [ -n "${{ secrets.KEYSTORE_B64 }}" ]; then echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > android/app/agw.keystore;
