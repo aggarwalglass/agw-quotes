@@ -97,16 +97,16 @@ function showSetup(msg){
     $('#go').disabled=true;$('#go').textContent='Logging in…';
     if(!DEV)DEV='la'+Date.now()+Math.random().toString(36).slice(2,14)+Math.random().toString(36).slice(2,10);
     const r=await api('login',{user,pw});
-    if(r&&r.ok){LS.setItem('agw_leads_dev',DEV);ME=r.me||'';LS.setItem('agw_leads_me',ME);MASTERS=null;boot();}
+    if(r&&r.ok){LS.setItem('agw_leads_dev',DEV);ME=r.me||'';LS.setItem('agw_leads_me',ME);MASTERS=null;if(r.status==='approved')boot();else showWaiting();}
     else{$('#go').disabled=false;$('#go').textContent='Log in';toast((r&&r.error)||'Login failed');}
   };
 }
 function showWaiting(){
   $('#tabbar').classList.add('hide');
   app.innerHTML=`<div class="card" style="text-align:center"><div style="font-size:40px">⏳</div><h3>Waiting for approval</h3>
-    <p class="muted">Registered${ME?' as <b>'+esc(ME)+'</b>':''}. Once Lakshay sir approves this phone, tap below.</p>
+    <p class="muted">Registered${ME?' as <b>'+esc(ME)+'</b>':''}. Lakshay sir will approve this phone. Then tap below.</p>
     <button class="btn g" id="chk">I'm approved — continue</button>
-    <button class="btn ghost" id="again">Register again</button></div>`;
+    <button class="btn ghost" id="again">Log in again</button></div>`;
   $('#chk').onclick=async()=>{const s=await api('status');if(s&&s.status==='approved')boot();else toast(s&&s.status==='revoked'?'This phone is blocked':'Not approved yet');};
   $('#again').onclick=()=>{DEV='';LS.removeItem('agw_leads_dev');showSetup('');};
 }
@@ -115,6 +115,7 @@ async function boot(){
   const s=await api('status');
   if(!s||!s.ok)return showSetup((s&&s.error)||'Network issue — try again');
   if(s.need_register){DEV='';LS.removeItem('agw_leads_dev');return showSetup('');}
+  if(s.status==='requested')return showWaiting();
   if(s.status!=='approved'){DEV='';LS.removeItem('agw_leads_dev');return showSetup(s.status==='revoked'?'This phone was blocked. Ask the office.':'');}
   ME=s.me||ME;LS.setItem('agw_leads_me',ME);$('#ttl').textContent='AGW Leads · '+ME;
   $('#tabbar').classList.remove('hide');
@@ -131,7 +132,7 @@ async function renderLeads(){
   app.innerHTML=`<div id="dash"></div><div class="search"><input id="q" placeholder="Search name / mobile / city…" value="${esc(Q)}"></div><div id="list"><div class="card muted">Loading…</div></div>`;
   $('#q').oninput=()=>{Q=$('#q').value.trim().toLowerCase();drawList();};
   const r=await api('leads');
-  if(!r||!r.ok){$('#list').innerHTML=`<div class="card" style="color:var(--bad)">${esc((r&&r.error)||'Could not load')}</div>`;if(r&&r.code==='not_approved'){DEV='';LS.removeItem('agw_leads_dev');showSetup('Please log in again.');}return;}
+  if(!r||!r.ok){$('#list').innerHTML=`<div class="card" style="color:var(--bad)">${esc((r&&r.error)||'Could not load')}</div>`;if(r&&r.code==='not_approved'){boot();}return;}
   DATA=r; drawDash(); drawList();
 }
 function drawDash(){

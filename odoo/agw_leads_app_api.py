@@ -198,13 +198,20 @@ try:
             raise UserError('Wrong User ID or password.')
         ua = (request.httprequest.headers.get('User-Agent') or '')[:200]
         label = 'Android phone' if 'Android' in ua else ('iPhone' if 'iPhone' in ua else ('Windows PC' if 'Windows' in ua else 'Phone'))
+        # 19 Dec 2026 (Lakshay): password + phone approval. Approval is done in the owner dashboard (Approvals tab) - no WhatsApp.
         dv = DEV.search([('x_token', '=', tok)], limit=1)
-        if dv:
-            dv.write({'x_name': 'LA:%s|%s' % (who, label), 'x_status': 'approved', 'x_user_id': False})
-        else:
-            dv = DEV.create({'x_name': 'LA:%s|%s' % (who, label), 'x_status': 'approved', 'x_token': tok, 'x_ua': ua,
-                             'x_requested_at': now, 'x_approved_at': now, 'x_approved_by': 'User ID + password'})
-        out = {'ok': True, 'status': 'approved', 'me': PEOPLE[who]['name']}
+        if dv and dv.x_status == 'revoked':
+            raise UserError('This phone is blocked. Ask the office.')
+        if not dv:
+            dv = DEV.create({'x_name': 'LA:%s|%s' % (who, label), 'x_status': 'requested', 'x_token': tok, 'x_ua': ua, 'x_requested_at': now})
+            mid = SU['ir.model'].search([('model', '=', 'x_agw_fr_device')], limit=1).id
+            for uid in APPROVERS:
+                SU['mail.activity'].create({'res_model_id': mid, 'res_id': dv.id, 'user_id': uid,
+                                            'activity_type_id': SU.ref('mail.mail_activity_data_todo').id,
+                                            'summary': 'Approve Leads app phone: %s' % PEOPLE[who]['name'],
+                                            'note': 'AGW Leads app: %s logged in on %s. Approve it in the owner dashboard (Approvals tab).' % (PEOPLE[who]['name'], label),
+                                            'date_deadline': today, 'x_wa_state': 'not sent (rule)'})
+        out = {'ok': True, 'status': dv.x_status, 'me': PEOPLE[who]['name']}
 
     elif op == 'register':
         tok = (P.get('d') or '').strip()
