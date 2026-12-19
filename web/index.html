@@ -1113,6 +1113,28 @@ function soDetail(o){
       : `<div class="note">Item details are being added. Tap Refresh in a minute.</div>`}
   </div>`;
 }
+// Lakshay 19 Dec 2026: files open in a viewer inside the app with Close and Download (Download hands the file to the
+// phone's own app); the phone's Back button closes the viewer instead of leaving the app.
+function closeFile(fromPop){ const v = document.getElementById("fileViewer"); if(!v) return; v.remove();
+  if(!fromPop && window.__fvPushed){ window.__fvPushed = false; try{ history.back(); }catch(e){} } else window.__fvPushed = false; }
+window.addEventListener("popstate", () => { if(document.getElementById("fileViewer")) closeFile(true); });
+function showFile(url, name, mime){
+  closeFile(true);
+  const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+  const body = /^image\//.test(mime) ? `<img src="${url}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;background:#fff">`
+    : (mime === "application/pdf" && !phone) ? `<iframe src="${url}" style="width:100%;height:100%;border:0;background:#fff"></iframe>`
+    : `<div style="color:#fff;text-align:center;padding:24px;font-size:15px;line-height:1.5">📄 ${esc(name)}<br><br>Tap <b>Download</b> — the file opens in your phone's own app (PDF viewer, Drive, gallery…).</div>`;
+  const v = document.createElement("div"); v.id = "fileViewer";
+  v.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.92);display:flex;flex-direction:column";
+  v.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top,0px));background:#111;color:#fff">
+    <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px">${esc(name)}</div>
+    <a href="${url}" download="${esc(name)}" style="background:#2e7d32;color:#fff;text-decoration:none;padding:8px 12px;border-radius:8px;font-size:14px;font-weight:600">⬇ Download</a>
+    <button type="button" id="fvClose" style="background:#fff;color:#111;border:0;padding:8px 12px;border-radius:8px;font-size:14px;font-weight:600">✕ Close</button></div>
+    <div style="flex:1;display:flex;align-items:center;justify-content:center;overflow:auto;padding:8px">${body}</div>`;
+  document.body.appendChild(v);
+  v.querySelector("#fvClose").onclick = () => closeFile();
+  try{ history.pushState({fv:1}, ""); window.__fvPushed = true; }catch(e){}
+}
 function goDetail(o){
   const P = o.pieces;
   const canAct = o.id && !o.tostem && ["Ordered","Part received","On hold"].includes(o.state);
@@ -1543,7 +1565,7 @@ function bind(){
       try{ const r = await glassOp("rfq_file", {att:b.getAttribute("data-rqfile")});
         const bin = atob(r.data || ""), arr = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
         const url = URL.createObjectURL(new Blob([arr], {type:r.mime || "application/octet-stream"}));
-        const w = window.open(url, "_blank"); if(!w){ const a = document.createElement("a"); a.href = url; a.download = r.name || "quote"; document.body.appendChild(a); a.click(); a.remove(); }
+        showFile(url, r.name || "file", r.mime || "");
       }catch(e){ toast(String(e.message||e)); }
       b.disabled = false; b.textContent = t;
     });
@@ -1595,7 +1617,7 @@ function bind(){
       try{ const r = await glassOp("go_action", {act:"gofile", att:b.getAttribute("data-gofile")});
         const bin = atob(r.data || ""), arr = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
         const url = URL.createObjectURL(new Blob([arr], {type:r.mime || "application/octet-stream"}));
-        const w = window.open(url, "_blank"); if(!w){ const a = document.createElement("a"); a.href = url; a.download = r.name || "glass order"; document.body.appendChild(a); a.click(); a.remove(); }
+        showFile(url, r.name || "file", r.mime || "");
       }catch(e){ toast(String(e.message||e)); }
       b.disabled = false; b.textContent = t;
     });
