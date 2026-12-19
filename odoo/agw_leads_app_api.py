@@ -186,6 +186,26 @@ try:
     if op == 'hello':
         out = {'ok': True, 'app': 'AGW Leads', 'people': [[k, v['name']] for k, v in PEOPLE.items()]}
 
+    elif op == 'login':
+        # 19 Dec 2026 (Lakshay): simple User ID + password (no Odoo user). Passwords in ICP agw.leadsapp.pw.<user id>.
+        tok = (P.get('d') or '').strip()
+        if len(tok) < 30:
+            raise UserError('Restart the app and try again.')
+        who = (P.get('user') or '').strip().lower()
+        pw = (P.get('pw') or '').strip()
+        real = ICP.get_param('agw.leadsapp.pw.%s' % who) if who in PEOPLE else ''
+        if not real or pw != real:
+            raise UserError('Wrong User ID or password.')
+        ua = (request.httprequest.headers.get('User-Agent') or '')[:200]
+        label = 'Android phone' if 'Android' in ua else ('iPhone' if 'iPhone' in ua else ('Windows PC' if 'Windows' in ua else 'Phone'))
+        dv = DEV.search([('x_token', '=', tok)], limit=1)
+        if dv:
+            dv.write({'x_name': 'LA:%s|%s' % (who, label), 'x_status': 'approved', 'x_user_id': False})
+        else:
+            dv = DEV.create({'x_name': 'LA:%s|%s' % (who, label), 'x_status': 'approved', 'x_token': tok, 'x_ua': ua,
+                             'x_requested_at': now, 'x_approved_at': now, 'x_approved_by': 'User ID + password'})
+        out = {'ok': True, 'status': 'approved', 'me': PEOPLE[who]['name']}
+
     elif op == 'register':
         tok = (P.get('d') or '').strip()
         if len(tok) < 30:

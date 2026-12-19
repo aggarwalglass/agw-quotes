@@ -80,27 +80,25 @@ async function api(op,params={}){
   try{const r=await fetch(u.toString(),{cache:'no-store'});return await r.json();}catch(e){return {ok:false,error:'No internet — try again'};}
 }
 
-/* ---------- phone setup ---------- */
+/* ---------- login (User ID + password) ---------- */
 function showSetup(msg){
   $('#tabbar').classList.add('hide');
-  app.innerHTML=`<div class="card"><h3>Set up this phone</h3>
-    <p class="muted">One time only. Lakshay sir approves your phone, then you can add leads here.</p>
-    <label class="req">Who are you?</label>
-    <div class="seg" id="who"><button data-w="sneha">Sneha</button><button data-w="kamalpreet">Kamalpreet</button></div>
-    <label class="req">Your mobile number</label>
-    <input id="mob" type="tel" inputmode="numeric" placeholder="10-digit mobile">
-    <button class="btn" id="reg">Register this phone</button>
+  app.innerHTML=`<div class="card"><h3>Log in</h3>
+    <p class="muted">Use the User ID and password given by the office. You stay logged in on this phone.</p>
+    <label class="req">User ID</label>
+    <input id="uid" autocapitalize="none" autocomplete="username" placeholder="User ID">
+    <label class="req">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="Password">
+    <button class="btn" id="go">Log in</button>
     ${msg?`<p class="muted" style="color:var(--warn);margin-top:10px">${esc(msg)}</p>`:''}</div>`;
-  let who='';
-  document.querySelectorAll('#who button').forEach(b=>b.onclick=()=>{who=b.dataset.w;document.querySelectorAll('#who button').forEach(x=>x.classList.toggle('on',x===b));});
-  $('#reg').onclick=async()=>{
-    const mob=($('#mob').value||'').replace(/\D/g,'');
-    if(!who)return toast('Tap your name'); if(mob.length<10)return toast('Enter your 10-digit mobile');
-    $('#reg').disabled=true;$('#reg').textContent='Registering…';
+  $('#go').onclick=async()=>{
+    const user=($('#uid').value||'').trim().toLowerCase(), pw=($('#pw').value||'').trim();
+    if(!user||!pw)return toast('Enter User ID and password');
+    $('#go').disabled=true;$('#go').textContent='Logging in…';
     if(!DEV)DEV='la'+Date.now()+Math.random().toString(36).slice(2,14)+Math.random().toString(36).slice(2,10);
-    const r=await api('register',{who,mobile:mob});
-    if(r&&r.ok){LS.setItem('agw_leads_dev',DEV);ME=r.me||'';LS.setItem('agw_leads_me',ME);showWaiting();}
-    else{DEV='';$('#reg').disabled=false;$('#reg').textContent='Register this phone';toast((r&&r.error)||'Failed');}
+    const r=await api('login',{user,pw});
+    if(r&&r.ok){LS.setItem('agw_leads_dev',DEV);ME=r.me||'';LS.setItem('agw_leads_me',ME);MASTERS=null;boot();}
+    else{$('#go').disabled=false;$('#go').textContent='Log in';toast((r&&r.error)||'Login failed');}
   };
 }
 function showWaiting(){
@@ -117,7 +115,7 @@ async function boot(){
   const s=await api('status');
   if(!s||!s.ok)return showSetup((s&&s.error)||'Network issue — try again');
   if(s.need_register){DEV='';LS.removeItem('agw_leads_dev');return showSetup('');}
-  if(s.status!=='approved')return s.status==='revoked'?showSetup('This phone was blocked. Ask the office.'):showWaiting();
+  if(s.status!=='approved'){DEV='';LS.removeItem('agw_leads_dev');return showSetup(s.status==='revoked'?'This phone was blocked. Ask the office.':'');}
   ME=s.me||ME;LS.setItem('agw_leads_me',ME);$('#ttl').textContent='AGW Leads · '+ME;
   $('#tabbar').classList.remove('hide');
   if(!MASTERS){const m=await api('masters');if(m&&m.ok)MASTERS=m;}
@@ -133,7 +131,7 @@ async function renderLeads(){
   app.innerHTML=`<div id="dash"></div><div class="search"><input id="q" placeholder="Search name / mobile / city…" value="${esc(Q)}"></div><div id="list"><div class="card muted">Loading…</div></div>`;
   $('#q').oninput=()=>{Q=$('#q').value.trim().toLowerCase();drawList();};
   const r=await api('leads');
-  if(!r||!r.ok){$('#list').innerHTML=`<div class="card" style="color:var(--bad)">${esc((r&&r.error)||'Could not load')}</div>`;if(r&&r.code==='not_approved')showWaiting();return;}
+  if(!r||!r.ok){$('#list').innerHTML=`<div class="card" style="color:var(--bad)">${esc((r&&r.error)||'Could not load')}</div>`;if(r&&r.code==='not_approved'){DEV='';LS.removeItem('agw_leads_dev');showSetup('Please log in again.');}return;}
   DATA=r; drawDash(); drawList();
 }
 function drawDash(){
