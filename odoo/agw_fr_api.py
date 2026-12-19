@@ -451,9 +451,44 @@ try:
                     pass
             out = {'ok': True, 'receipt': ser_rec(r)}
 
+    elif op == 'groups':
+        # Lakshay 19 Dec 2026: "Data Groups" - his parties by area group (Tally group = partner tag), ledger and bills from there
+        dv = need_device()
+        ps = own_parties(dv.x_user_id, '')
+        bal = balances(ps)
+        gr = {}
+        for p in ps:
+            b = bal.get(p.id, 0.0)
+            for c in p.category_id:
+                if (c.name or '').strip().lower() in ('imprest', 'salary'):
+                    continue
+                g = gr.setdefault(c.id, {'id': c.id, 'name': c.name or '', 'n': 0, 'due': 0.0, 'adv': 0.0})
+                if abs(b) >= 1:
+                    g['n'] += 1
+                if b > 0:
+                    g['due'] += b
+                elif b < 0:
+                    g['adv'] += -b
+        rows = list(gr.values())
+        for g in rows:
+            w = g['name'].split()
+            # "100402 S DEBTOR Gurharsahi,ferozpur,faridkot" -> "Gurharsahi, ferozpur, faridkot"
+            if w and w[0].isdigit():
+                w = w[1:]
+            while w and w[0].upper().rstrip(',') in ('S', 'SUNDRY', 'DEBTOR', 'DEBTORS'):
+                w = w[1:]
+            g['label'] = ', '.join([x.strip() for x in ' '.join(w).split(',') if x.strip()]) or g['name']
+            g['due'] = round(g['due'], 2)
+            g['adv'] = round(g['adv'], 2)
+        rows.sort(key=lambda g: -g['due'])
+        out = {'ok': True, 'groups': rows, 'me': dv.x_user_id.name}
+
     elif op == 'parties':
         dv = need_device()
         ps = own_parties(dv.x_user_id, (P.get('q') or '').strip())
+        tg = int(P.get('tag') or 0)
+        if tg:
+            ps = ps.filtered(lambda x: tg in x.category_id.ids)
         bal = balances(ps)
         rows = [ser_party(p, bal.get(p.id, 0.0)) for p in ps]
         if (P.get('zero') or '') != '1':

@@ -89,7 +89,7 @@ body { padding-bottom:64px; }
 </head>
 <body>
 <header><button id="hb" class="hb hidden" aria-label="Back">←</button><img src="logo.png" alt=""><div class="t" id="ttl">Receipts</div><div class="who" id="who"></div></header>
-<nav class="tabs hidden" id="tabs"><button data-t="day">Day</button><button data-t="rec">Receipts</button><button data-t="led">Ledger</button><button data-t="age">Ageing</button></nav>
+<nav class="tabs hidden" id="tabs"><button data-t="day">Day</button><button data-t="rec">Receipts</button><button data-t="grp">Groups</button><button data-t="led">Ledger</button><button data-t="age">Ageing</button></nav>
 <main id="app"><div class="card"><span class="spin"></span>Loading…</div></main>
 <script src="day.js"></script>
 <script>
@@ -424,11 +424,11 @@ function cancelWire(r, back) {
 function showTab(t) {
   const n = $('#tabs'); n.classList.remove('hidden');
   n.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  $('#ttl').textContent = { day: 'My day', rec: 'Receipts', led: 'Ledger', age: 'Ageing' }[t];
+  $('#ttl').textContent = { day: 'My day', rec: 'Receipts', grp: 'Data Groups', led: 'Ledger', age: 'Ageing' }[t];
   window.scrollTo(0, 0);
 }
 function hideTabs() { $('#tabs').classList.add('hidden'); }
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => ({ day: dayHome, rec: home, led: parties, age: ageingScreen })[b.dataset.t]());
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => ({ day: dayHome, rec: home, grp: groups, led: parties, age: ageingScreen })[b.dataset.t]());
 const LS = { q: '', sort: 'high', zero: false, aq: '', asort: 'old' };
 const r0 = v => inr(Math.round(v));
 const money = v => (v < 0 ? '<span class="cr">' + inr(-v) + ' Adv</span>' : '<b>' + inr(v) + '</b>');
@@ -437,7 +437,7 @@ const dmy = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) 
 
 /* ---------- Ledger: my parties ---------- */
 async function parties() {
-  showTab('led'); setBack(home); LS.ret = parties;
+  showTab('led'); setBack(home); LS.ret = parties; LS.retLabel = '← My parties';
   app.innerHTML = '<div class="card"><input id="q" placeholder="Search party, city or mobile" value="' + esc(LS.q) + '" autocomplete="off">' +
     '<div class="seg" id="srt"><button data-s="high">Highest due</button><button data-s="low">Advances</button><button data-s="az">A–Z</button></div>' +
     '<label style="display:flex;gap:8px;align-items:center;margin:4px 0 0;color:var(--mut)"><input type="checkbox" id="zero" style="width:auto"' + (LS.zero ? ' checked' : '') + '> Show zero-balance parties</label>' +
@@ -464,6 +464,41 @@ async function parties() {
   run();
 }
 
+/* ---------- Data Groups: parties by area group (Lakshay 19 Dec 2026) ---------- */
+async function groups() {
+  showTab('grp'); setBack(home);
+  app.innerHTML = '<div id="res" class="card"><span class="spin"></span>Loading your groups…</div>';
+  try {
+    const j = await api('groups', {});
+    S.me = j.me; setWho();
+    const tot = j.groups.reduce((a, g) => a + g.due, 0);
+    let h = '<div class="top-sum"><div><div class="muted">Total due (' + j.groups.length + ' groups)</div><div class="big">' + inr(tot) + '</div></div></div>';
+    if (!j.groups.length) h += '<p class="muted">No group found.</p>';
+    h += j.groups.map((g, i) => '<div class="cl" data-i="' + i + '"><div><b>' + esc(g.label) + '</b><div class="muted">' + g.n + ' parties with balance' + (g.adv ? ' · Adv ' + inr(g.adv) : '') + '</div></div><div class="bal"><b>' + inr(g.due) + '</b></div></div>').join('');
+    $('#res').innerHTML = h;
+    $('#res').querySelectorAll('.cl').forEach(el => el.onclick = () => groupParties(j.groups[+el.dataset.i]));
+  } catch (e) { $('#res').innerHTML = errBox(e.message) + '<button class="ghost" id="re">Try again</button>'; $('#re').onclick = groups; }
+}
+async function groupParties(g) {
+  hideTabs(); $('#ttl').textContent = g.label; window.scrollTo(0, 0); setBack(groups);
+  LS.ret = () => groupParties(g); LS.retLabel = '← ' + g.label;
+  app.innerHTML = '<button class="ghost" id="back">← Data Groups</button><div style="height:10px"></div>' +
+    '<div class="card"><div class="seg" id="srt"><button data-s="high">Highest due</button><button data-s="low">Advances</button><button data-s="az">A–Z</button></div></div>' +
+    '<div id="res" class="card"><span class="spin"></span>Loading…</div>';
+  $('#back').onclick = groups;
+  LS.gsort = LS.gsort || 'high';
+  app.querySelectorAll('#srt button').forEach(b => { b.classList.toggle('on', b.dataset.s === LS.gsort); b.onclick = () => { LS.gsort = b.dataset.s; groupParties(g); }; });
+  try {
+    const j = await api('parties', { tag: g.id, sort: LS.gsort, zero: 0 });
+    let h = '<div class="top-sum"><div><div class="muted">' + esc(g.label) + ' (' + j.n + ' parties)</div><div class="big">' + inr(j.due) + '</div></div>' +
+      (j.adv ? '<div class="bal"><span class="muted">Advances</span><br><span class="cr">' + inr(j.adv) + '</span></div>' : '') + '</div>';
+    if (!j.parties.length) h += '<p class="muted">No party with a balance in this group.</p>';
+    h += j.parties.map((c, i) => '<div class="cl" data-i="' + i + '"><div><b>' + esc(c.name) + '</b><div class="muted">' + esc(c.city) + (c.phone ? ' · ' + esc(c.phone) : '') + '</div></div><div class="bal">' + money(c.balance) + '</div></div>').join('');
+    $('#res').innerHTML = h;
+    $('#res').querySelectorAll('.cl').forEach(el => el.onclick = () => ledger(j.parties[+el.dataset.i]));
+  } catch (e) { $('#res').innerHTML = errBox(e.message) + '<button class="ghost" id="re">Try again</button>'; $('#re').onclick = () => groupParties(g); }
+}
+
 /* ---------- Ledger: one party, by dates ---------- */
 async function ledger(party, from, to) {
   hideTabs(); $('#ttl').textContent = 'Ledger'; window.scrollTo(0, 0); const ret = LS.ret || parties; setBack(ret);
@@ -473,7 +508,7 @@ async function ledger(party, from, to) {
     '<div class="card"><div style="font-weight:700;font-size:18px">' + esc(party.name) + '</div><div class="muted" id="pmob">' + esc(party.city) + (party.phone ? ' · ' + esc(party.phone) : '') + '</div>' +
     '<div class="row" style="margin-top:8px"><div><label>From</label><input id="f" type="date" value="' + from + '"></div><div><label>To</label><input id="t" type="date" value="' + to + '"></div></div>' +
     '<div style="height:8px"></div><button class="pri" id="go">Show</button></div><div id="body" class="card"><span class="spin"></span>Loading ledger…</div>';
-  $('#back').onclick = ret; $('#back').textContent = ret === ageingScreen ? '← Ageing' : '← My parties';
+  $('#back').onclick = ret; $('#back').textContent = LS.retLabel || (ret === ageingScreen ? '← Ageing' : '← My parties');
   $('#go').onclick = () => ledger(party, $('#f').value, $('#t').value);
   try {
     const j = await api('ledger', { partner: party.id, from, to });
@@ -569,7 +604,7 @@ async function fixWa() {
 
 /* ---------- Ageing: my parties, oldest money first ---------- */
 async function ageingScreen() {
-  showTab('age'); setBack(home); LS.ret = ageingScreen;
+  showTab('age'); setBack(home); LS.ret = ageingScreen; LS.retLabel = '← Ageing';
   app.innerHTML = '<div class="card"><input id="q" placeholder="Search party or city" value="' + esc(LS.aq) + '" autocomplete="off">' +
     '<div class="seg" id="srt"><button data-s="old">Oldest money</button><button data-s="high">Highest</button><button data-s="az">A–Z</button></div></div>' +
     '<div id="res" class="card"><span class="spin"></span>Working out ageing…</div>';
