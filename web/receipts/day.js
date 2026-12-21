@@ -115,6 +115,7 @@ async function dayHome() {
     const j = await fdApi('state'); FD.st = j; S.me = j.me; setWho();
     const d = j.day;
     FD.gate = !!j.gate;
+    if (j.gate && !fdHomeAt() && !FD.field && store.get('fd_view') === fdYmd(new Date())) return viewOnly();
     if (j.gate && !fdHomeAt() && !FD.field) return gateScreen();
     if (d && d.kind === 'office') { gpsStop(); return officeDay(d); }
     if (d && d.kind === 'absent') { gpsStop(); return absentDay(d); }
@@ -155,6 +156,10 @@ function gateScreen(msg) {
     '<button class="gold" id="gF" style="text-align:left;padding:14px 16px"><div style="font-size:18px">🚗 Field day · फील्ड</div><div style="font-weight:400;font-size:13px">Pick vehicle and route, collect from route shops</div></button><div style="height:10px"></div>' +
     '<button class="pri" id="gO" style="text-align:left;padding:14px 16px"><div style="font-size:18px">🏢 Office day · ऑफिस</div><div style="font-weight:400;font-size:13px">Present in office – no receipts today</div></button><div style="height:10px"></div>' +
     '<button class="ghost" id="gA" style="text-align:left;padding:14px 16px"><div style="font-size:18px">🏠 Absent · छुट्टी</div><div style="font-weight:400;font-size:13px">Not working today – Lakshay and Vidhi are told</div></button></div>';
+  if (new Date().getDay() === 0) {
+    $('#gF').insertAdjacentHTML('beforebegin', '<button class="ghost" id="gV" style="text-align:left;padding:14px 16px;border:2px solid var(--gold)"><div style="font-size:18px">📖 Sunday off – only see ledger · सिर्फ़ लेजर देखना है</div><div style="font-weight:400;font-size:13px">Ledger, Ageing and Groups open. No attendance, no receipts.</div></button><div style="height:10px"></div>');
+    $('#gV').onclick = () => { store.set('fd_view', fdYmd(new Date())); viewOnly(); };
+  }
   $('#gF').onclick = () => { FD.field = true; morningPunch(); };
   $('#gO').onclick = async () => {
     if (!confirm('Mark today as an OFFICE day?\nYou cannot cut receipts today.\nआज ऑफिस डे? आज रसीद नहीं कटेगी।')) return;
@@ -168,6 +173,15 @@ function gateScreen(msg) {
     let pos = {}; try { pos = await fdPos(); } catch (e) {}
     try { await fdApi('absent', Object.assign({ reason }, pos), 1); FD.gate = false; dayHome(); } catch (e) { gateScreen(e.message); }
   };
+}
+/* Sunday (Lakshay 21 Dec 2026): staff can open the app only to see a ledger / ageing – nothing is marked, no receipts. */
+function viewOnly() {
+  FD.gate = false; showTab('day'); setBack(null);
+  app.innerHTML = '<div class="card"><h2>📖 Sunday – view only</h2><p>Ledger, Ageing and Data Groups are open in the tabs below. No attendance is marked and no receipts can be cut today. · आज सिर्फ़ लेजर देख सकते हैं, रसीद नहीं कटेगी।</p>' +
+    '<button class="pri" id="vL">Open Ledger</button><div style="height:8px"></div><button class="ghost" id="vA">Open Ageing</button><div style="height:8px"></div>' +
+    '<button class="ghost" id="vW">I am working today – choose Field / Office</button></div>';
+  $('#vL').onclick = parties; $('#vA').onclick = ageingScreen;
+  $('#vW').onclick = () => { store.set('fd_view', ''); FD.gate = true; gateScreen(); };
 }
 function officeDay(d, msg) {
   showTab('day'); setBack(null); fdHomeClear();
