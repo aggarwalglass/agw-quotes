@@ -244,5 +244,7 @@ function resetVisit(){VISIT={mode:VISIT.mode,archId:'',archName:'',pos:null};ren
 
 $('#refresh').onclick=()=>{MASTERS=null;boot();};
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}
-// photo chunk count: backend expects ph_n = number of chunks; uploadPhoto doesn't return count, so send via required=false path — set ph_n to match by re-deriving:
 boot();
+</script>
+</body>
+</html>
