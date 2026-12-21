@@ -39,6 +39,12 @@ else:
     except Exception:
         day = (datetime.datetime.now() + IST).date()
     uids = [int(x) for x in (ICP.get_param('agw.fd.user_ids') or '31,32').split(',') if x.strip().isdigit()]
+    # 21 Dec 2026 (Lakshay): open per salesman and per date - first a chooser, never both men together.
+    ustr = ''.join([c for c in (request.params.get('user') or '') if c.isdigit()])
+    sel = int(ustr) if ustr and int(ustr) in uids else 0
+    allu = SU['res.users'].with_context(active_test=False).browse(uids).exists()
+    if sel:
+        uids = [sel]
     cards = []
     maps = []
     for u in SU['res.users'].with_context(active_test=False).browse(uids).exists():
@@ -111,18 +117,39 @@ else:
             esc(who), day.strftime('%d/%m/%Y'), flags, ''.join(rows), mapdiv, summ, photos or '-'))
     prev = (day - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
     nxt = (day + datetime.timedelta(days=1)).strftime('%Y-%m-%d')
+    today = (datetime.datetime.now() + IST).date()
+    dstr = day.strftime('%Y-%m-%d')
+    yday = (today - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
+    KT = {'field': 'Field day', 'office': 'Office day', 'absent': 'Absent'}
+    btns = []
+    for u in allu:
+        dd = SU['x_agw_fd_day'].search([('x_user_id', '=', u.id), ('x_date', '=', day)], order='id desc', limit=1)
+        info = ('%s · %s visits · %s GPS points' % (KT.get(dd.x_kind or 'field', ''), dd.x_visits_n or 0, dd.x_gps_n or 0)) if dd and (dd.x_kind or 'field') == 'field' else (KT.get(dd.x_kind, '') if dd else 'Day not started')
+        btns.append('<a class="pick%s" href="?user=%s&date=%s"><b>%s</b><span>%s</span></a>' % (' on' if u.id == sel else '', u.id, dstr, esc((u.name or '').split(' ')[0].title()), esc(info)))
+    datebar = ('<form class="bar" method="get">%s<input type="date" name="date" value="%s" onchange="this.form.submit()">'
+               '<a class="q%s" href="?%sdate=%s">Today</a><a class="q%s" href="?%sdate=%s">Yesterday</a></form>') % (
+        ('<input type="hidden" name="user" value="%s">' % sel) if sel else '', dstr,
+        ' on' if day == today else '', ('user=%s&' % sel) if sel else '', today.strftime('%Y-%m-%d'),
+        ' on' if dstr == yday else '', ('user=%s&' % sel) if sel else '', yday)
+    top = datebar + '<div class="picks">' + ''.join(btns) + '</div>'
+    if not sel:
+        cards = ['<div class="card"><p class="note" style="margin:0">Pick the date, then the salesman to see his route map and report.</p></div>']
+        maps = []
+    uq = ('user=%s&' % sel) if sel else ''
     html = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Field report</title>'
             '<style>body{font:14px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;background:#f7f5f1;margin:0;color:#141414}header{background:#111;color:#fff;padding:12px 16px;font-weight:700;display:flex;justify-content:space-between;align-items:center}'
             'header a{color:#d9c39a;text-decoration:none;margin-left:12px}main{max-width:820px;margin:0 auto;padding:12px}.card{background:#fff;border:1px solid #e4e0d8;border-radius:12px;padding:14px;margin-bottom:12px}h2{margin:0 0 8px;font-size:17px}'
             '.bad{background:#fdecea;color:#b3261e;padding:8px 10px;border-radius:8px;margin-bottom:8px}table{width:100%%;border-collapse:collapse;margin-top:8px}'
             '.t td,.t th{border:1px solid #d8d2c6;padding:5px 6px;vertical-align:top}.t th{background:#efe9dc;font-size:12px;text-align:left}.t td:first-child{text-align:center;width:28px}'
+            '.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.bar input{font-size:16px;padding:8px;border:1px solid #d8d2c6;border-radius:8px}.q{padding:8px 12px;border:1px solid #d8d2c6;border-radius:8px;background:#fff;text-decoration:none;color:#141414}.q.on{background:#111;color:#fff}'
+            '.picks{display:flex;gap:10px;margin-bottom:12px}.pick{flex:1;display:block;background:#fff;border:2px solid #e4e0d8;border-radius:12px;padding:12px;text-decoration:none;color:#141414}.pick b{display:block;font-size:17px}.pick span{color:#6b6b6b;font-size:13px}.pick.on{border-color:#b8862f;background:#fffaf0}'
             '.kv td{padding:4px;border-bottom:1px solid #f0ece4}.kv td:first-child{color:#6b6b6b;width:38%%}.r{color:#b3261e}.note{color:#6b6b6b;font-size:13px}a{color:#8a5d12}.map{height:300px;border-radius:10px;margin-top:10px;border:1px solid #e4e0d8}</style>'
             '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script></head>'
-            '<body><header><span>Field report · %s</span><span><a href="?date=%s">&larr; Prev</a><a href="?date=%s">Next &rarr;</a></span></header><main>%s</main>'
+            '<body><header><span>Route map · %s</span><span><a href="?%sdate=%s">&larr; Prev</a><a href="?%sdate=%s">Next &rarr;</a></span></header><main>%s%s</main>'
             '<script>var M=%s;M.forEach(function(m){var el=document.getElementById("map"+m[0]);if(!el||!window.L)return;var map=L.map(el);'
             'L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:"OpenStreetMap"}).addTo(map);var b=[];'
             'if(m[1].length){var pl=L.polyline(m[1],{color:"#b8862f",weight:4}).addTo(map);b=b.concat(m[1]);}'
             'm[2].forEach(function(k,i){L.circleMarker([k[0],k[1]],{radius:7,color:"#111",fillColor:i==0?"#1d7a3a":(i==m[2].length-1&&k[2].indexOf("End")==0?"#b3261e":"#fff"),fillOpacity:1}).addTo(map).bindTooltip(k[2]);b.push([k[0],k[1]]);});'
             'if(b.length)map.fitBounds(b,{padding:[20,20]});});</script></body></html>') % (
-        day.strftime('%d %b %Y'), prev, nxt, ''.join(cards), json.dumps(maps).replace('</', '<\\/'))
+        day.strftime('%d %b %Y'), uq, prev, uq, nxt, top, ''.join(cards), json.dumps(maps).replace('</', '<\\/'))
     response = request.make_response(html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
