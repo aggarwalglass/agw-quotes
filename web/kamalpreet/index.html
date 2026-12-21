@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Kamalpreet App</title>
+<style>
+  :root{ --bg:#f3f4f6; --card:#fff; --ink:#111; --mut:#6b7280; --line:#e5e7eb; --accent:#111; --gold:#c69a3a; --ok:#16a34a; --warn:#b45309; --bad:#dc2626; --blue:#2563eb; }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:16px}
+  body{padding:env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom))}
+  .hd{position:sticky;top:0;z-index:20;background:#111;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;gap:10px}
+  .hd img{height:26px}.hd .t{font-weight:700;font-size:16px;letter-spacing:.3px}.hd .sp{flex:1}
+  .hd button{background:#2a2a2a;color:#fff;border:0;border-radius:9px;padding:7px 10px;font-size:13px}
+  .wrap{max-width:640px;margin:0 auto;padding:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px;font-weight:600}
+  input,select,textarea{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:11px;font-size:16px;background:#fff;color:var(--ink)}
+  textarea{min-height:70px;resize:vertical}
+  .btn{display:block;width:100%;padding:14px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:16px;font-weight:700;margin-top:12px}
+  .btn:disabled{opacity:.5}.btn.g{background:var(--ok)}.btn.ghost{background:#eef0f2;color:#111}.btn.blue{background:var(--blue)}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  .muted{color:var(--mut);font-size:13px}.sm{font-size:13px}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700}
+  .pill.cal{background:#eff6ff;color:#1d4ed8}.pill.won{background:#dcfce7;color:#166534}.pill.mtg{background:#fef9c3;color:#854d0e}.pill.gen{background:#f3f4f6;color:#374151}
+  .lead{display:block;background:#fff;border:1px solid var(--line);border-radius:13px;padding:12px;margin:9px 0;text-decoration:none;color:inherit}
+  .lead .nm{font-weight:700;font-size:15px}.lead .mt{font-size:12px;color:var(--mut);margin-top:2px}
+  .lead .rk{font-size:12.5px;color:#374151;margin-top:6px;background:#f9fafb;border-radius:8px;padding:6px 8px;border:1px solid #f1f1f1}
+  .fab{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:30;background:var(--gold);color:#111;border:0;border-radius:999px;padding:15px 20px;font-weight:800;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:25;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+  .tabbar button{flex:1;background:none;border:0;padding:10px 4px;color:var(--mut);font-size:11px;font-weight:600}
+  .tabbar button.on{color:#111}.tabbar .ic{display:block;font-size:19px;line-height:1}
+  .search{display:flex;gap:8px;margin:2px 0 8px}.search input{flex:1}
+  .toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:#111;color:#fff;padding:11px 16px;border-radius:12px;font-size:14px;z-index:60;max-width:88%;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+  .back{background:none;border:0;color:#111;font-size:15px;font-weight:700;padding:4px 0;margin-bottom:4px}
+  .hide{display:none}
+  .thumb{width:100%;max-height:200px;object-fit:cover;border-radius:11px;margin-top:8px;border:1px solid var(--line)}
+  .gpsline{font-size:12px;color:var(--mut);margin-top:6px}
+  .warn{color:var(--warn)}.bad{color:var(--bad)}
+  h3{margin:2px 0 2px;font-size:17px}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed #eee;font-size:14px}.kv:last-child{border-bottom:0}.kv .k{color:var(--mut)}
+  .rmk{background:#f9fafb;border:1px solid #f0f0f0;border-radius:10px;padding:9px 10px;margin:8px 0}.rmk .tm{font-size:11px;color:var(--mut);margin-top:3px}
+  .seg{display:flex;gap:6px;margin-top:4px}
+  .seg button{flex:1;padding:12px;border:1px solid #d1d5db;background:#fff;border-radius:10px;font-size:14px;font-weight:700;color:#374151}
+  .seg button.on{background:#111;color:#fff;border-color:#111}
+  .visitbar{background:#fff7e6;border:1px solid #f1d9a8;border-radius:11px;padding:10px 12px;font-size:13px;margin-bottom:6px}
+  .visitbar b{color:#7a5300}
+</style>
+</head>
+<body>
+<div class="hd"><img src="logo.png" alt="AGW" onerror="this.style.display='none'"><span class="t">Kamalpreet App</span><span class="sp"></span><button id="refresh">↻</button></div>
+<div class="wrap" id="app"></div>
+<button class="fab hide" id="fab" onclick="go('new')">＋ Add Lead</button>
+<div class="tabbar hide" id="tabbar">
+  <button data-t="leads" class="on" onclick="go('leads')"><span class="ic">📋</span>My Leads</button>
+  <button data-t="new" onclick="go('new')"><span class="ic">＋</span>Add Lead</button>
+</div>
+<script>
+const API='/website/action/agw-kamalpreet-api';
+const LS=localStorage, $=s=>document.querySelector(s), app=$('#app');
+let DEV=LS.getItem('agw_kp_dev')||'', ME=LS.getItem('agw_kp_me')||'';
+let MASTERS=null, LEADS=[], VIEW='leads', LQ='';
+// remembered during one architect visit
+let VISIT={mode:'architect', archId:'', archName:'', pos:null};
+
+function toast(m,ms=2200){let t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),ms);}
+function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+async function api(op,params={}){
+  const u=new URL(API,location.origin);u.searchParams.set('op',op);
+  if(DEV)u.searchParams.set('d',DEV);
+  for(const k in params){if(params[k]!==undefined&&params[k]!==null&&params[k]!=='')u.searchParams.set(k,params[k]);}
+  const r=await fetch(u.toString(),{cache:'no-store'});try{return await r.json();}catch(e){throw new Error('Bad response');}
+}
+function getPos(timeout=12000){return new Promise(res=>{if(!navigator.geolocation)return res(null);let done=false;
+  const ok=p=>{if(done)return;done=true;res({lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy)});};
+  navigator.geolocation.getCurrentPosition(ok,()=>{if(!done){done=true;res(null);}},{enableHighAccuracy:true,timeout,maximumAge:0});
+  setTimeout(()=>{if(!done){done=true;res(null);}},timeout+500);});}
+function pickPhoto(){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.capture='environment';
+  i.onchange=()=>{const f=i.files[0];if(!f)return res(null);const img=new Image();const rd=new FileReader();
+    rd.onload=()=>{img.onload=()=>{let w=img.width,h=img.height,M=1024;if(w>h&&w>M){h=h*M/w;w=M;}else if(h>M){w=w*M/h;h=M;}
+      const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);
+      res(c.toDataURL('image/jpeg',0.72).split(',')[1]);};img.src=rd.result;};rd.readAsDataURL(f);};i.click();});}
+async function uploadPhoto(b64){if(!b64)return {tok:'',n:0};const tok='p'+Date.now()+Math.random().toString(36).slice(2,8);const CH=60000;let seq=0;
+  for(let i=0;i<b64.length;i+=CH){await api('chunk',{ref:tok,seq:seq++,data:b64.slice(i,i+CH),last:(i+CH>=b64.length)?1:0});}return {tok,n:seq};}
+function pill(stage){const s=(stage||'').toLowerCase();let c='gen';
+  if(s.includes('won')||s.includes('order'))c='won';else if(s.includes('meeting'))c='mtg';else if(s.includes('call'))c='cal';
+  return '<span class="pill '+c+'">'+esc(stage||'—')+'</span>';}
+
+/* onboarding */
+function showSetup(msg){
+  $('#tabbar').classList.add('hide');$('#fab').classList.add('hide');
+  app.innerHTML=`<div class="card"><h3>Set up this phone</h3>
+    <p class="muted">One-time registration. The office will approve your phone, then you can start adding leads.</p>
+    <label>Your name</label><input id="nm" placeholder="Kamalpreet" value="${esc(LS.getItem('agw_kp_nm')||'')}">
+    <label>Your mobile number</label><input id="mob" type="tel" inputmode="numeric" placeholder="10-digit mobile" value="${esc(LS.getItem('agw_kp_mob')||'')}">
+    <button class="btn" id="reg">Register this phone</button>
+    ${msg?`<p class="sm warn" style="margin-top:10px">${esc(msg)}</p>`:''}</div>`;
+  $('#reg').onclick=register;
+}
+async function register(){
+  const mob=($('#mob').value||'').replace(/\D/g,''), nm=($('#nm').value||'').trim();
+  if(mob.length<10)return toast('Enter a valid mobile');
+  LS.setItem('agw_kp_mob',mob);LS.setItem('agw_kp_nm',nm);
+  $('#reg').disabled=true;$('#reg').textContent='Registering…';
+  if(!DEV){DEV='kp'+Date.now()+Math.random().toString(36).slice(2,12);}
+  const r=await api('register',{mobile:mob,name:nm,ua:navigator.userAgent.slice(0,120)});
+  if(r&&r.ok){LS.setItem('agw_kp_dev',DEV);if(r.name){ME=r.name;LS.setItem('agw_kp_me',ME);}showWaiting();}
+  else{DEV='';$('#reg').disabled=false;$('#reg').textContent='Register this phone';toast((r&&r.error)||'Failed');}
+}
+function showWaiting(){
+  $('#tabbar').classList.add('hide');$('#fab').classList.add('hide');
+  app.innerHTML=`<div class="card" style="text-align:center"><div style="font-size:40px">⏳</div><h3>Waiting for approval</h3>
+    <p class="muted">Your phone is registered. Ask the office to approve it, then tap below.</p>
+    <button class="btn g" id="chk">I'm approved — continue</button>
+    <button class="btn ghost" id="again" style="margin-top:8px">Re-register</button></div>`;
+  $('#chk').onclick=async()=>{const s=await api('status');if(s&&s.status==='approved')boot();else toast(s&&s.status==='revoked'?'Access revoked — contact office':'Not approved yet');};
+  $('#again').onclick=()=>{DEV='';LS.removeItem('agw_kp_dev');showSetup('');};
+}
+async function boot(){
+  if(!DEV)return showSetup('');
+  const s=await api('status');
+  if(!s||s.error)return showSetup('Network issue — try again');
+  if(s.status!=='approved'){if(s.status==='revoked')return showSetup('This phone was revoked.');return showWaiting();}
+  if(s.name){ME=s.name;LS.setItem('agw_kp_me',ME);}
+  $('#tabbar').classList.remove('hide');$('#fab').classList.remove('hide');
+  if(!MASTERS){const m=await api('masters');MASTERS=m||{};}
+  go(VIEW||'leads');
+}
+function go(v,arg){VIEW=v;document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.t===v));
+  if(v==='leads')renderLeads();else if(v==='new')renderNew();else if(v==='lead')renderLead(arg);}
+
+/* My Leads */
+async function renderLeads(){
+  $('#fab').classList.remove('hide');
+  app.innerHTML=`<div class="search"><input id="q" placeholder="Search name / phone / architect…" value="${esc(LQ)}"><button class="btn" style="width:auto;margin:0;padding:12px 14px" id="qb">Go</button></div>
+    <div class="muted" style="padding:0 2px 4px">Referrals you have entered</div><div id="list"><div class="card muted">Loading…</div></div>`;
+  $('#qb').onclick=()=>{LQ=$('#q').value.trim();loadLeads();};
+  $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){LQ=$('#q').value.trim();loadLeads();}});
+  loadLeads();
+}
+async function loadLeads(){
+  const r=await api('leads',{q:LQ});LEADS=(r&&r.leads)||[];const L=$('#list');if(!L)return;
+  if(!LEADS.length){L.innerHTML=`<div class="card muted">No leads yet${LQ?' for "'+esc(LQ)+'"':''}.</div>`;return;}
+  L.innerHTML=LEADS.map(l=>`<a class="lead" onclick="go('lead',${l.id});return false" href="#">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><span class="nm">${esc(l.name||'—')}</span>${pill(l.stage)}</div>
+    <div class="mt">${esc(l.mobile||'')}${l.city?' · '+esc(l.city):''}</div>
+    ${l.architect?`<div class="mt">🏛 ${esc(l.architect)}</div>`:''}
+    ${l.remark?`<div class="rk">🗒 ${esc(l.remark)}</div>`:''}</a>`).join('');
+}
+/* Lead detail (read-only) */
+async function renderLead(id){
+  $('#fab').classList.add('hide');
+  app.innerHTML=`<button class="back" onclick="go('leads')">‹ My Leads</button><div class="card muted">Loading…</div>`;
+  const r=await api('lead',{lead:id});
+  if(!r||!r.lead){app.innerHTML=`<button class="back" onclick="go('leads')">‹ My Leads</button><div class="card bad">Could not open lead.</div>`;return;}
+  const l=r.lead,rmks=r.remarks||[];
+  app.innerHTML=`<button class="back" onclick="go('leads')">‹ My Leads</button>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><h3>${esc(l.name||'—')}</h3>${pill(l.stage)}</div>
+    <div class="kv"><span class="k">Phone</span><span>${l.mobile?'<a href="tel:'+esc(l.mobile)+'">'+esc(l.mobile)+'</a>':'—'}</span></div>
+    <div class="kv"><span class="k">Product</span><span>${esc(l.product||'—')}</span></div>
+    ${l.architect?`<div class="kv"><span class="k">Architect</span><span>${esc(l.architect)}</span></div>`:''}
+    <div class="kv"><span class="k">Source</span><span>${esc(l.source||'—')}</span></div>
+    ${l.city?`<div class="kv"><span class="k">City</span><span>${esc(l.city)}</span></div>`:''}
+    ${l.site?`<div class="kv"><span class="k">Address</span><span>${esc(l.site)}</span></div>`:''}
+    <div class="kv"><span class="k">Assigned to</span><span>${esc(l.owner||'—')}</span></div>
+    ${l.followup?`<div class="kv"><span class="k">Follow-up</span><span>${esc(l.followup)}</span></div>`:''}
+  </div>
+  <div class="card"><h3>Follow-up history</h3>${rmks.length?rmks.map(x=>`<div class="rmk">${esc(x.text)}<div class="tm">${esc(x.at||'')}</div></div>`).join(''):'<div class="muted sm">No remarks yet — the team will add these as they follow up.</div>'}</div>`;
+}
+
+/* Add Lead */
+async function renderNew(){
+  $('#fab').classList.add('hide');
+  const M=MASTERS||{};
+  const prod=(M.products||[]).map(p=>`<option value="${p[0]}">${esc(p[1])}</option>`).join('');
+  const prop=(M.property_types||[]).map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  app.innerHTML=`<div class="card">
+    <h3>Add Lead</h3>
+    ${VISIT.archName?`<div class="visitbar">Visiting architect: <b>${esc(VISIT.archName)}</b>${VISIT.pos?' · 📍 location saved':''} <a href="#" onclick="resetVisit();return false" style="float:right;color:#b45309">change</a></div>`:''}
+    <label>Lead from</label>
+    <div class="seg"><button type="button" id="m_arch" class="${VISIT.mode==='architect'?'on':''}" onclick="setMode('architect')">🏛 Architect referral</button>
+      <button type="button" id="m_gen" class="${VISIT.mode==='general'?'on':''}" onclick="setMode('general')">👥 General referral</button></div>
+    <div id="archbox" class="${VISIT.mode==='architect'?'':'hide'}">
+      <label class="req">Architect you are visiting</label>
+      <input id="n_arch" list="archlist" placeholder="Type architect name" value="${esc(VISIT.archName)}">
+      <datalist id="archlist"></datalist>
+      <div class="muted sm">If the architect is not in the list, just type the name — it will be added.</div>
+    </div>
+    <hr style="border:0;border-top:1px dashed #e5e7eb;margin:14px 0">
+    <label class="req">Customer name</label><input id="n_name" placeholder="Client name">
+    <label class="req">Mobile</label><input id="n_mob" type="tel" inputmode="numeric" placeholder="10-digit mobile">
+    <label class="req">Product</label><select id="n_prod">${prod}</select>
+    <label>City</label><input id="n_city" list="citylist" placeholder="Type city"><datalist id="citylist"></datalist>
+    <label>Colony / Area</label><input id="n_col" list="collist" placeholder="Type colony"><datalist id="collist"></datalist>
+    <label>House / Address</label><input id="n_house" placeholder="House no, street">
+    <label>PIN code</label><input id="n_pin" type="tel" inputmode="numeric" placeholder="6-digit PIN">
+    <label>Property type</label><select id="n_prop"><option value="">—</option>${prop}</select>
+    <label>Note / requirement</label><textarea id="n_note" placeholder="What the client needs…"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="btn ghost" id="n_photo" style="margin:0">📷 Photo</button>
+      <button class="btn blue" id="n_gps" style="margin:0">📍 ${VISIT.pos?'Update location':'Location'}</button>
+    </div>
+    <div id="n_meta" class="gpsline">${VISIT.pos?`📍 ${VISIT.pos.lat.toFixed(5)}, ${VISIT.pos.lng.toFixed(5)} (±${VISIT.pos.acc}m)`:''}</div><img id="n_thumb" class="thumb hide">
+    <button class="btn g" id="n_save">Save lead</button>
+  </div>`;
+  const AL=$('#archlist');(M.architects||[]).forEach(a=>{const o=document.createElement('option');o.value=a.name;o.dataset.id=a.id;AL.appendChild(o);});
+  const CL=$('#citylist');(M.cities||[]).forEach(c=>{const o=document.createElement('option');o.value=c.name;o.dataset.id=c.id;CL.appendChild(o);});
+  let photo='';
+  $('#n_arch').addEventListener('change',()=>{const o=[...AL.options].find(x=>x.value===$('#n_arch').value);VISIT.archId=o?o.dataset.id:'';VISIT.archName=$('#n_arch').value;});
+  $('#n_city').addEventListener('change',async()=>{const o=[...CL.options].find(x=>x.value===$('#n_city').value);const col=$('#collist');col.innerHTML='';
+    if(o&&o.dataset.id){const r=await api('colonies',{city:o.dataset.id});(r&&r.colonies||[]).forEach(c=>{const oo=document.createElement('option');oo.value=c.name;col.appendChild(oo);});}});
+  $('#n_photo').onclick=async()=>{const b=await pickPhoto();if(b){photo=b;$('#n_thumb').src='data:image/jpeg;base64,'+b;$('#n_thumb').classList.remove('hide');$('#n_photo').textContent='📷 Added';}};
+  $('#n_gps').onclick=async()=>{$('#n_meta').textContent='Getting location…';const p=await getPos();VISIT.pos=p;$('#n_meta').innerHTML=p?`📍 ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)} <span class="muted">(±${p.acc}m)</span>`:'<span class="warn">Location off — enable GPS</span>';};
+  $('#n_save').onclick=async()=>{
+    const name=$('#n_name').value.trim(), mob=($('#n_mob').value||'').replace(/\D/g,'');
+    if(VISIT.mode==='architect'){const o=[...AL.options].find(x=>x.value===$('#n_arch').value);VISIT.archId=o?o.dataset.id:'';VISIT.archName=$('#n_arch').value.trim();
+      if(!VISIT.archName)return toast('Type the architect you are visiting');}
+    if(!name)return toast('Enter client name'); if(mob.length<10)return toast('Enter valid mobile');
+    $('#n_save').disabled=true;$('#n_save').textContent='Saving…';
+    if(!VISIT.pos)VISIT.pos=await getPos();
+    let up={tok:'',n:0};try{up=await uploadPhoto(photo);}catch(e){}
+    const cityOpt=[...CL.options].find(x=>x.value===$('#n_city').value);
+    const r=await api('new_lead',{name,mobile:mob,product:$('#n_prod').value,mode:VISIT.mode,
+      architect:VISIT.archId||'', architect_new:VISIT.archId?'':VISIT.archName,
+      city:cityOpt?cityOpt.dataset.id:'', city_new:cityOpt?'':$('#n_city').value,
+      colony:$('#n_col').value, house:$('#n_house').value, pin:$('#n_pin').value, property:$('#n_prop').value,
+      note:$('#n_note').value, ph_t:up.tok, ph_n:up.n, lat:VISIT.pos?VISIT.pos.lat:'', lng:VISIT.pos?VISIT.pos.lng:'', acc:VISIT.pos?VISIT.pos.acc:''});
+    if(r&&r.ok&&r.lead){
+      toast('Lead saved ✓');
+      // keep architect + location, clear client fields for the next lead from the same visit
+      ['n_name','n_mob','n_house','n_pin','n_note','n_col'].forEach(id=>{const e=$('#'+id);if(e)e.value='';});
+      $('#n_thumb').classList.add('hide');$('#n_photo').textContent='📷 Photo';photo='';
+      $('#n_save').disabled=false;$('#n_save').textContent='Save lead';
+      $('#n_name').focus();
+    } else {$('#n_save').disabled=false;$('#n_save').textContent='Save lead';toast((r&&r.error)||'Failed to save');}
+  };
+}
+function setMode(m){VISIT.mode=m;if(m==='general'){VISIT.archId='';VISIT.archName='';}renderNew();}
+function resetVisit(){VISIT={mode:VISIT.mode,archId:'',archName:'',pos:null};renderNew();}
+
+$('#refresh').onclick=()=>{MASTERS=null;boot();};
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}
+// photo chunk count: backend expects ph_n = number of chunks; uploadPhoto doesn't return count, so send via required=false path — set ph_n to match by re-deriving:
+boot();
