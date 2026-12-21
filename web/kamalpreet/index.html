@@ -188,7 +188,13 @@ async function renderNew(){
       <label class="req">Architect you are visiting</label>
       <input id="n_arch" list="archlist" placeholder="Type architect name" value="${esc(VISIT.archName)}">
       <datalist id="archlist"></datalist>
-      <div class="muted sm">If the architect is not in the list, just type the name — it will be added.</div>
+      <div class="muted sm">If the architect is not in the list, just type the name — then fill their details below so they are added.</div>
+      <label>Architect mobile <span class="muted">(if new architect)</span></label>
+      <input id="n_arch_mob" type="tel" inputmode="numeric" placeholder="Architect's 10-digit mobile">
+      <label>Firm name <span class="muted">(if new architect)</span></label>
+      <input id="n_arch_firm" placeholder="Architect's firm / company">
+      <label>Architect address <span class="muted">(if new architect)</span></label>
+      <input id="n_arch_addr" placeholder="Office address">
     </div>
     <hr style="border:0;border-top:1px dashed #e5e7eb;margin:14px 0">
     <label class="req">Customer name</label><input id="n_name" placeholder="Client name">
@@ -226,6 +232,7 @@ async function renderNew(){
     const cityOpt=[...CL.options].find(x=>x.value===$('#n_city').value);
     const r=await api('new_lead',{name,mobile:mob,product:$('#n_prod').value,mode:VISIT.mode,
       architect:VISIT.archId||'', architect_new:VISIT.archId?'':VISIT.archName,
+      architect_mobile:(($('#n_arch_mob')||{}).value||''), architect_firm:(($('#n_arch_firm')||{}).value||''), architect_address:(($('#n_arch_addr')||{}).value||''),
       city:cityOpt?cityOpt.dataset.id:'', city_new:cityOpt?'':$('#n_city').value,
       colony:$('#n_col').value, house:$('#n_house').value, pin:$('#n_pin').value, property:$('#n_prop').value,
       note:$('#n_note').value, ph_t:up.tok, ph_n:up.n, lat:VISIT.pos?VISIT.pos.lat:'', lng:VISIT.pos?VISIT.pos.lng:'', acc:VISIT.pos?VISIT.pos.acc:''});

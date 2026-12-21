@@ -214,7 +214,22 @@ try:
         arch_id = int(num(P.get('architect')))
         arch_new = (P.get('architect_new') or '').strip()[:120]
         if mode == 'architect' and not arch_id and arch_new:
-            arch_id = PART.create({'name': arch_new, 'category_id': [(4, ARCH_CAT)], 'company_type': 'person'}).id
+            exist = PART.search([('name', '=', arch_new), ('category_id', 'in', [ARCH_CAT])], limit=1)
+            if exist:
+                arch_id = exist.id
+            else:
+                avals = {'name': arch_new, 'category_id': [(4, ARCH_CAT)], 'company_type': 'person'}
+                amob = digits(P.get('architect_mobile'))[-10:]
+                if len(amob) == 10:
+                    avals['phone'] = amob
+                    avals['x_wa_mobile'] = '+91' + amob
+                afirm = (P.get('architect_firm') or '').strip()[:120]
+                if afirm:
+                    avals['company_name'] = afirm
+                aaddr = (P.get('architect_address') or '').strip()[:200]
+                if aaddr:
+                    avals['street'] = aaddr
+                arch_id = PART.create(avals).id
         if mode == 'architect' and not arch_id:
             raise UserError('Choose or type the architect you are visiting.')
         src = KP_AR if mode == 'architect' else KP_GEN
