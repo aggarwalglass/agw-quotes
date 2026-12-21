@@ -149,10 +149,10 @@ function dayDone(d) {
 /* ---------- 19 Dec 2026: forced choice when the app opens (Field / Office / Absent) ----------
    Nothing else opens until today is chosen. Office / Absent = no receipts today. Attendance goes into Odoo. */
 function gateScreen(msg) {
-  hideTabs(); setBack(null); $('#ttl').textContent = 'Today';
+  showTab('day'); setBack(null); $('#ttl').textContent = 'Today';
   const first = (S.me || '').split(' ')[0];
   app.innerHTML = '<div class="card"><div class="muted">' + esc((FD.st && FD.st.today) || '') + '</div><h2>' + (first ? esc(first) + ', what' : 'What') + ' is today? · आज क्या है?</h2>' + errBox(msg) +
-    '<p class="muted" style="margin-top:0">Choose before 10:45 AM. Your attendance is marked from here. · 10:45 से पहले चुनें।</p>' +
+    '<p class="muted" style="margin-top:0">Choose before 10:45 AM. Your attendance is marked from here. · 10:45 से पहले चुनें। Ledger, Ageing and Groups (tabs below) are always open.</p>' +
     '<button class="gold" id="gF" style="text-align:left;padding:14px 16px"><div style="font-size:18px">🚗 Field day · फील्ड</div><div style="font-weight:400;font-size:13px">Pick vehicle and route, collect from route shops</div></button><div style="height:10px"></div>' +
     '<button class="pri" id="gO" style="text-align:left;padding:14px 16px"><div style="font-size:18px">🏢 Office day · ऑफिस</div><div style="font-weight:400;font-size:13px">Present in office – no receipts today</div></button><div style="height:10px"></div>' +
     '<button class="ghost" id="gA" style="text-align:left;padding:14px 16px"><div style="font-size:18px">🏠 Absent · छुट्टी</div><div style="font-weight:400;font-size:13px">Not working today – Lakshay and Vidhi are told</div></button></div>';

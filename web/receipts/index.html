@@ -483,13 +483,15 @@ function cancelWire(r, back) {
 
 /* ---------- tabs ---------- */
 function showTab(t) {
-  const n = $('#tabs'); n.classList.toggle('hidden', !!(typeof FD !== 'undefined' && FD.gate));
+  const n = $('#tabs'); n.classList.remove('hidden');
   n.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('#ttl').textContent = { day: 'My day', rec: 'Receipts', grp: 'Data Groups', led: 'Ledger', age: 'Ageing' }[t];
   window.scrollTo(0, 0);
 }
 function hideTabs() { $('#tabs').classList.add('hidden'); }
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => (typeof FD !== 'undefined' && FD.gate) ? dayHome() : ({ day: dayHome, rec: home, grp: groups, led: parties, age: ageingScreen })[b.dataset.t]());
+// 21 Dec 2026 (Lakshay): Ledger, Ageing and Data Groups are ALWAYS open (before choosing the day, absent, Sunday);
+// only the Day and Receipts tabs wait for today's choice.
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => (typeof FD !== 'undefined' && FD.gate && (b.dataset.t === 'day' || b.dataset.t === 'rec')) ? dayHome() : ({ day: dayHome, rec: home, grp: groups, led: parties, age: ageingScreen })[b.dataset.t]());
 const LS = { q: '', sort: 'high', zero: false, aq: '', asort: 'old' };
 const r0 = v => inr(Math.round(v));
 const money = v => (v < 0 ? '<span class="cr">' + inr(-v) + ' Adv</span>' : '<b>' + inr(v) + '</b>');
