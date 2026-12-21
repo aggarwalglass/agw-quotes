@@ -330,7 +330,9 @@ try:
         veh = default_vehicle(u)
         zones = jparam('agw.fd.zones', '{}').get(str(u.id)) or []
         hist = DAY.search([('x_user_id', '=', u.id), ('x_state', '!=', 'open')], order='x_date desc, id desc', limit=10)
-        out = {'ok': True, 'me': u.name, 'day': ser_day(d), 'gate': not d, 'today': today.strftime('%A %d %b'), 'gps_n': d.x_gps_n if d else 0,
+        gap = int((now - d.x_gps_last).total_seconds() // 60) if d and d.x_state == 'open' and d.x_gps_last else (
+            int((now - d.x_start_at).total_seconds() // 60) if d and d.x_state == 'open' and d.x_start_at and not d.x_gps_n else 0)
+        out = {'ok': True, 'me': u.name, 'day': ser_day(d), 'gate': not d, 'gps_gap': gap, 'today': today.strftime('%A %d %b'), 'gps_n': d.x_gps_n if d else 0,
                'gps_last': ist(d.x_gps_last, '%I:%M %p') if d and d.x_gps_last else '', 'beats': [ser_beat(b) for b in beats], 'vehicle': veh,
                'last_close': {k: last_close(u, k) for k in VEH}, 'start_places': [z['name'] for z in zones],
                'rate': num(ICP.get_param('agw.fd.bike_rate') or 3),
@@ -686,6 +688,32 @@ try:
         td.write({'x_end_at': now, 'x_end_lat': lat, 'x_end_lng': lng, 'x_end_acc': acc, 'x_end_map': mapurl(lat, lng)})
         td.message_post(body='Office day ended at %s. %s' % (ist(now, '%I:%M %p'), mapurl(lat, lng)), subtype_xmlid='mail.mt_note')
         out = {'ok': True, 'day': ser_day(td)}
+
+    elif op == 'add_beat':
+        # 21 Dec 2026 (Lakshay): a client from a nearby area calls during the day - the salesman adds one more route himself
+        # (at most 3 routes a day); Lakshay and Vidhi get a WhatsApp, and it is noted on the day.
+        dv = need_device()
+        u = dv.x_user_id
+        d = open_day(u)
+        if not d:
+            raise UserError('Start your day first.')
+        b = BEAT.search([('id', '=', int(num(P.get('beat')))), ('x_user_id', '=', u.id), ('x_active', '=', True)], limit=1)
+        if not b:
+            raise UserError('Pick a route.')
+        reason = (P.get('reason') or '').strip()[:150]
+        if len(reason) < 3:
+            raise UserError('Write why you are adding this route (e.g. which client called).')
+        if b.id not in d.x_beat_ids.ids:
+            if len(d.x_beat_ids) >= 3:
+                raise UserError('At most 3 routes in a day. Call the office.')
+            d.write({'x_beat_ids': [(4, b.id)], 'x_beat_txt': ((d.x_beat_txt or '') + ' + ' + (b.x_name or '')).strip(' +')})
+            msg = 'Route %s added at %s. Reason: %s' % (b.x_name, ist(now, '%I:%M %p'), reason)
+            fl = [f for f in (d.x_flags or '').split('\n') if f.strip()]
+            fl.append(msg)
+            d.write({'x_flags': '\n'.join(fl)})
+            d.message_post(body=msg, subtype_xmlid='mail.mt_note')
+            alert(u, 'Route added during the day', '%s. Today now: %s' % (msg, d.x_beat_txt))
+        out = {'ok': True, 'day': ser_day(d)}
 
     else:
         out = {'ok': False, 'error': 'Unknown request'}

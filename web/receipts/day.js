@@ -99,12 +99,23 @@ function gpsBox() {
   if (!gpsCap()) return '<div class="err" style="margin:8px 0 0">GPS tracking needs the new app. Ask the office for the latest AGW Receipts app and install it. · GPS के लिए नया ऐप इंस्टॉल करें।</div>';
   if (GPS.denied) return '<div class="err" style="margin:8px 0 0">Location permission is off for this app. <button class="ghost" id="gpsset" style="margin-top:8px">Open settings – allow location</button></div>';
   const st = FD.st || {};
-  return '<div class="muted" style="margin-top:6px">📍 GPS tracking on' + (st.gps_n ? ' · ' + st.gps_n + ' points' + (st.gps_last ? ', last ' + esc(st.gps_last) : '') : '') + (GPS.buf.length ? ' · ' + GPS.buf.length + ' waiting to send' : '') + '</div>' +
-    (store.get('fd_batt') ? '' : '<div style="margin-top:8px;background:#fff6e6;border:1px solid #eadfc8;border-radius:10px;padding:10px 12px;font-size:14px;color:#5c4210"><b>One-time setting so tracking is not stopped:</b> Phone Settings → Battery → App battery management → AGW Receipts → <b>Allow background activity</b> (no restrictions). Also allow notifications for this app.<div style="margin-top:4px">फ़ोन सेटिंग → बैटरी → AGW Receipts → बैकग्राउंड एक्टिविटी की अनुमति दें।</div><button class="ghost" id="battok" style="margin-top:8px">Done</button></div>');
+  const gap = +(st.gps_gap || 0);
+  const steps = '<ol style="margin:6px 0 0;padding-left:20px;line-height:1.6">' +
+    '<li>Tap <b>Open app settings</b> below.</li>' +
+    '<li><b>Battery</b> (or Battery usage) → choose <b>Unrestricted / Don\'t optimise</b>, and turn ON <b>Allow background activity</b>.</li>' +
+    '<li>Turn ON <b>Auto launch / Auto start</b> (Oppo, Realme, Vivo, Xiaomi) – sometimes under Settings → Apps → Auto launch.</li>' +
+    '<li>Open recent apps and <b>lock</b> AGW Receipts (long-press → Lock) so it is not cleared.</li></ol>' +
+    '<div style="margin-top:4px">ऐप सेटिंग → बैटरी → Unrestricted / बैकग्राउंड एक्टिविटी चालू करें, Auto launch चालू करें, और Recent apps में AGW Receipts को Lock करें।</div>' +
+    '<button class="pri" id="appset" style="margin-top:8px">Open app settings</button>';
+  let h = '<div class="muted" style="margin-top:6px">📍 GPS tracking on' + (st.gps_n ? ' · ' + st.gps_n + ' points' + (st.gps_last ? ', last ' + esc(st.gps_last) : '') : '') + (GPS.buf.length ? ' · ' + GPS.buf.length + ' waiting to send' : '') + '</div>';
+  if (gap >= 20) h += '<div class="err" style="margin-top:8px"><b>⚠ Tracking stopped for ' + gap + ' minutes.</b> Your phone is closing the app in the background. Do these settings now – the office sees these gaps. · ' + gap + ' मिनट से ट्रैकिंग बंद है, अभी ये सेटिंग करें।' + steps + '</div>';
+  else if (!store.get('fd_batt2')) h += '<div style="margin-top:8px;background:#fff6e6;border:1px solid #eadfc8;border-radius:10px;padding:10px 12px;font-size:14px;color:#5c4210"><b>One-time setting so tracking is not stopped:</b>' + steps + '<button class="ghost" id="battok" style="margin-top:8px">I have done these settings</button></div>';
+  return h;
 }
 function gpsWire() {
   if ($('#gpsset')) $('#gpsset').onclick = () => { try { window.Capacitor.nativePromise('BackgroundGeolocation', 'openSettings', {}).catch(() => {}); } catch (e) {} };
-  if ($('#battok')) $('#battok').onclick = () => { store.set('fd_batt', '1'); dayHome(); };
+  if ($('#battok')) $('#battok').onclick = () => { store.set('fd_batt2', '1'); dayHome(); };
+  if ($('#appset')) $('#appset').onclick = () => { try { window.Capacitor.nativePromise('AgwDevice', 'openAppSettings', {}).catch(() => {}); } catch (e) {} };
 }
 
 /* ---------- Day home ---------- */
@@ -287,14 +298,36 @@ function dayRunning(d) {
       '<div style="height:10px"></div><button class="gold" id="out">Check out · what happened?</button><div style="height:8px"></div><button class="ghost" id="cx">Wrong shop – cancel this visit</button></div>'
       : '<div class="card"><button class="gold" id="vis">+ Check in at a shop · दुकान पर पहुँचे</button></div>') +
     visitsHtml(d) +
-    '<div class="card"><div class="row">' + (d.vehicle === 'car' ? '<button class="ghost" id="fuel">⛽ Diesel</button>' : '') + '<button class="pri" id="end">End day</button></div></div>';
+    '<div class="card"><button class="ghost" id="addr">+ Add route · client from another area called</button><div style="height:8px"></div><div class="row">' + (d.vehicle === 'car' ? '<button class="ghost" id="fuel">⛽ Diesel</button>' : '') + '<button class="pri" id="end">End day</button></div></div>';
   if (open) {
     $('#out').onclick = () => visitOut(open, d);
     $('#cx').onclick = async () => { if (!confirm('Cancel the visit at ' + open.client + '?')) return; try { await fdApi('visit_cancel', { visit: open.id }); } catch (e) {} dayHome(); };
   } else $('#vis').onclick = () => pickShop(d);
   if ($('#fuel')) $('#fuel').onclick = () => fuelStep(d);
   gpsWire();
+  $('#addr').onclick = () => addRoute(d);
   $('#end').onclick = () => endDay(d);
+}
+
+/* 21 Dec 2026 (Lakshay): add one more route during the day (max 3). Lakshay and Vidhi get a WhatsApp. */
+function addRoute(d, msg) {
+  hideTabs(); setBack(dayHome); $('#ttl').textContent = 'Add route';
+  const left = ((FD.st && FD.st.beats) || []).filter(b => !d.beat_ids.includes(b.id));
+  let pick = 0;
+  app.innerHTML = '<div class="card"><h2>Add a route for today</h2>' + errBox(msg) +
+    '<p class="muted" style="margin-top:0">Use this only when a client from another area calls you. Cash / cheque from those shops will then be allowed (at the shop). Lakshay and Vidhi are informed. · दूसरे एरिया से क्लाइंट का फ़ोन आए तभी रूट जोड़ें।</p>' +
+    '<div class="chips" id="rb">' + left.map(b => '<button type="button" data-id="' + b.id + '"><b>' + esc(b.code) + '</b> ' + esc(b.name.replace(/^\S+\s/, '')) + '</button>').join('') + '</div>' +
+    '<label>Why? (which client called) *</label><input id="why" maxlength="150" placeholder="e.g. Shop name called for payment">' +
+    '<div style="height:12px"></div><button class="gold" id="ok">Add route</button><div style="height:8px"></div><button class="ghost" id="bk">Back</button></div>';
+  $('#rb').querySelectorAll('button').forEach(b => b.onclick = () => { pick = +b.dataset.id; $('#rb').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+  $('#bk').onclick = dayHome;
+  $('#ok').onclick = async () => {
+    const why = $('#why').value.trim();
+    if (!pick) return addRoute(d, 'Pick the route.');
+    if (why.length < 3) return addRoute(d, 'Write which client called.');
+    fdBusy($('#ok'), 'Saving…');
+    try { await fdApi('add_beat', { beat: pick, reason: why }, 1); dayHome(); } catch (e) { addRoute(d, e.message); }
+  };
 }
 
 /* ---------- Check in: pick a shop (beat shops first) ---------- */
