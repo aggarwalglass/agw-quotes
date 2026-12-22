@@ -1,4 +1,4 @@
-/* One-time setup of the Panel Reading app in Odoo (run in a tab signed in as admin; NOT run yet as of 22 Dec 2026).
+/* One-time setup of the Panel Reading app in Odoo (already run on 22 Dec 2026; kept as a record).
    Creating the model reloads Odoo and can take over a minute: call step1() without waiting, then check ir.model.
    step2(code) takes the text of odoo/agw_panel_api.py. Each step looks for existing records first. */
 const rpc=async(m,f,a=[],k={})=>{const r=await fetch('/web/dataset/call_kw',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',method:'call',params:{model:m,method:f,args:a,kwargs:k}})}).then(r=>r.json());if(r.error)throw new Error(r.error.data?.message||r.error.message);return r.result};
