@@ -223,7 +223,7 @@ async function start() {
   try {
     const j = await api('status');
     S.me = j.name || ''; setWho();
-    if (j.status === 'approved') return dayHome();
+    if (j.status === 'approved') { if(window.AGW_attendInit)window.AGW_attendInit(TOKEN,'field'); return dayHome(); }
     if (j.status === 'requested') return waiting();
     if (j.status === 'wrongteam') { app.innerHTML = '<div class="card"><h2>This phone is set for another app</h2><p>Contact the office — this phone is approved for a different team.</p></div>'; return; }
     if (j.status === 'revoked') { app.innerHTML = '<div class="card"><h2>This phone is blocked</h2><p>Contact the office.</p></div>'; return; }
@@ -462,5 +462,6 @@ function endDay(d, msg) {
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} }
 start();
 </script>
+<script src="../attend.js"></script>
 </body>
 </html>

@@ -221,7 +221,7 @@ async function start() {
   try {
     const j = await api('status');
     S.me = j.name || ''; setWho();
-    if (j.status === 'approved') { if (!(await phoneCheck())) return; return dayHome(); }
+    if (j.status === 'approved') { if (!(await phoneCheck())) return; if(window.AGW_attendInit)window.AGW_attendInit(TOKEN,'receipts'); return dayHome(); }
     if (j.status === 'requested') return waiting();
     if (j.status === 'revoked') { app.innerHTML = '<div class="card"><h2>This phone is blocked</h2><p>Contact the office.</p></div>'; return; }
     setup();
@@ -842,5 +842,6 @@ start();
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan); else scan();
 })();
 </script>
+<script src="../attend.js"></script>
 </body>
 </html>

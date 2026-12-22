@@ -58,6 +58,7 @@
   <button data-t="leads" class="on" onclick="go('leads')"><span class="ic">📋</span>My Leads</button>
   <button data-t="new" onclick="go('new')"><span class="ic">＋</span>Add Lead</button>
 </div>
+<script src="../attend.js"></script>
 <script>
 const API='https://aggarwal-glass.sh-spectre.com/website/action/agw-kamalpreet-api';
 const LS=localStorage, $=s=>document.querySelector(s), app=$('#app');
@@ -126,6 +127,7 @@ async function boot(){
   if(s.status!=='approved'){if(s.status==='revoked')return showSetup('This phone was revoked.');return showWaiting();}
   if(s.name){ME=s.name;LS.setItem('agw_kp_me',ME);}
   $('#tabbar').classList.remove('hide');$('#fab').classList.remove('hide');
+  if(window.AGW_attendInit)window.AGW_attendInit(DEV,'kamalpreet');
   if(!MASTERS){const m=await api('masters');MASTERS=m||{};}
   go(VIEW||'leads');
 }
