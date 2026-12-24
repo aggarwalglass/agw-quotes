@@ -398,6 +398,15 @@ try:
                     'description': P.get('data') or ''})
         out = {'ok': True, 'seq': seq}
 
+    elif op == 'chqcheck':
+        # 24 Dec 2026 (Lakshay): asked before the client signs - is this cheque already entered and not returned?
+        dv = need_device()
+        dup = SU['ir.actions.server'].browse(int(ICP.get_param('agw.chq.core_action_id') or 0)).with_context(
+            agw_partner=int(P.get('partner') or 0), agw_chq=P.get('chq_no') or '', agw_kind='receipt').run().get('agw_msg')
+        if dup:
+            raise UserError(dup)
+        out = {'ok': True}
+
     elif op == 'save':
         dv = need_device()
         u = dv.x_user_id
@@ -464,6 +473,12 @@ try:
                     raise UserError('Enter the cheque number.')
                 if mode == 'cheque' and len((P.get('chq_date') or '').strip()) < 10:
                     raise UserError('Enter the cheque date (the date written on the cheque).')
+                if mode == 'cheque':
+                    # 24 Dec 2026 (Lakshay): the same cheque again only after its bank return is entered
+                    dup = SU['ir.actions.server'].browse(int(ICP.get_param('agw.chq.core_action_id') or 0)).with_context(
+                        agw_partner=partner.id, agw_chq=P.get('chq_no') or '', agw_kind='receipt').run().get('agw_msg')
+                    if dup:
+                        raise UserError(dup)
             else:
                 shot, n3 = chunks_take(P.get('sh_t'))
                 if not shot or n3 != int(P.get('sh_n') or -1):
@@ -472,12 +487,21 @@ try:
             lng = float(P.get('lng') or 0)
             acc = int(float(P.get('acc') or 0))
             cd = (P.get('chq_date') or '')[:10]
+            # 24 Dec 2026 (Lakshay): online payments are often entered days later - the date the client paid
+            paid = False
+            if mode == 'upi':
+                tday = (now + datetime.timedelta(hours=5, minutes=30)).date()
+                paid = pdate((P.get('paid_date') or '')[:10], tday)
+                if paid > tday:
+                    raise UserError('The payment date cannot be after today.')
+                if (tday - paid).days > 60:
+                    raise UserError('The payment date is more than 60 days old. Call the office.')
             vals = {'x_name': SU['ir.sequence'].next_by_code('x_agw_fr') or '/', 'x_partner_id': partner.id, 'x_collector_id': u.id,
                     'x_amount': amt, 'x_mode': mode, 'x_state': 'bank' if mode == 'upi' else 'with_collector',
                     'x_signed_at': now, 'x_lat': lat, 'x_lng': lng, 'x_geo_acc': acc,
                     'x_map': ('https://maps.google.com/?q=%s,%s' % (lat, lng)) if (lat or lng) else '',
                     'x_cheque_no': (P.get('chq_no') or '').strip()[:30], 'x_cheque_bank': (P.get('chq_bank') or '').strip()[:60],
-                    'x_cheque_date': cd if len(cd) == 10 else False, 'x_utr': (P.get('utr') or '').strip()[:40],
+                    'x_cheque_date': cd if len(cd) == 10 else False, 'x_paid_date': paid, 'x_utr': (P.get('utr') or '').strip()[:40],
                     'x_note': (P.get('note') or '').strip()[:300], 'x_device_id': dv.id, 'x_token': key}
             r = REC.create(vals)
             atts = []
@@ -497,6 +521,8 @@ try:
                      'Client: %s. Amount: %s by %s.' % (partner.display_name, inr(amt), MODES[mode])]
             if r.x_cheque_no:
                 lines.append('Cheque no. %s %s %s' % (r.x_cheque_no, r.x_cheque_bank or '', r.x_cheque_date or ''))
+            if r.x_paid_date:
+                lines.append('Client paid on: %s' % r.x_paid_date.strftime('%d-%m-%Y'))
             if r.x_utr:
                 lines.append('UPI ref: %s' % r.x_utr)
             if r.x_map:
@@ -506,6 +532,8 @@ try:
             r.message_post(body='\n'.join(lines) + pay_txt, attachment_ids=atts, subtype_xmlid='mail.mt_note')
             # WhatsApp receipt to the client
             when = ist(now)
+            if paid and paid < (now + datetime.timedelta(hours=5, minutes=30)).date():
+                when = 'paid on %s, receipt made on %s' % (paid.strftime('%d-%m-%Y'), when[:10])
             ph = wa_number(partner)
             try:
                 if not ph:
