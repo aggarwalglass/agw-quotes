@@ -579,7 +579,8 @@ async function ledger(party, from, to) {
     let h = '<div class="sum2"><div>Opening balance</div><div class="v">' + inr(j.opening) + '</div><div>Debit (bills)</div><div class="v dr">' + inr(j.dr) + '</div>' +
       '<div>Credit (received)</div><div class="v cr">' + inr(j.cr) + '</div><div><b>Balance on ' + dmy(j.to) + '</b></div><div class="v"><b>' + inr(j.closing) + '</b></div></div>';
     if (a.total > 0) h += '<h2 style="margin-top:14px">Ageing (today)</h2><div class="slabs">' + j.slabs.map((s, i) => '<div class="' + (i >= 4 && a.slabs[i] > 0 ? 'hot' : '') + '">' + s + ' days<b>' + (a.slabs[i] ? r0(a.slabs[i]) : '–') + '</b></div>').join('') + '</div>';
-    h += '<div class="row" style="margin-top:14px"><button class="gold" id="wa">WhatsApp PDF</button><button class="ghost" id="dl">Download PDF</button></div>' +
+    h += '<h2 style="margin-top:16px">Send ledger</h2>' + sendBox('Ledger with ageing, up to today') +
+      '<div style="height:12px"></div><div class="row"><button class="pri" id="sh">Share PDF</button><button class="ghost" id="dl">Download</button></div><p class="muted" style="margin:6px 0">For the dates above. In the next screen choose WhatsApp, then the client.</p>' +
       '<label style="display:flex;gap:8px;align-items:center;color:var(--mut)"><input type="checkbox" id="det" style="width:auto"> Detailed (with items)</label>' +
       '<div style="height:8px"></div><button class="ghost" id="mob">📞 Add / change mobile number</button>';
     h += '<h2 style="margin-top:14px">Entries</h2><p class="muted" style="margin-top:-6px">Tap a bill to open or send it.</p>' + (j.cut ? '<p class="muted">Showing the last 500 entries. Pick a shorter date range for older ones.</p>' : '') +
@@ -590,18 +591,39 @@ async function ledger(party, from, to) {
     const pdf = async (share, btn) => {
       const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Making PDF…';
       try {
-        const p = await api('pdf', { partner: party.id, from: j.from, to: j.to, detailed: $('#det').checked ? 1 : 0, share: share ? 1 : 0 });
-        location.href = share ? 'https://wa.me/' + (p.wa || '') + '?text=' + encodeURIComponent(p.text) : p.url;
+        const p = await api('pdf', { partner: party.id, from: j.from, to: j.to, detailed: $('#det').checked ? 1 : 0, share: share ? 'file' : 0 });
+        location.href = share ? p.share_url : p.url;
       } catch (e) { alertBox(e.message); }
       btn.disabled = false; btn.innerHTML = old;
     };
-    $('#wa').onclick = () => pdf(true, $('#wa'));
+    $('#sh').onclick = () => pdf(true, $('#sh'));
+    sendWire({ partner: party.id });
     $('#dl').onclick = () => pdf(false, $('#dl'));
     $('#mob').onclick = () => mobileEdit(party, () => ledger(party, from, to));
     $('#body').querySelectorAll('.r.tap').forEach(el => el.onclick = () => bill(party, j.lines[+el.dataset.i], () => ledger(party, from, to)));
   } catch (e) { $('#body').innerHTML = errBox(e.message); }
 }
 function alertBox(msg) { const d = document.createElement('div'); d.className = 'err'; d.textContent = msg; $('#body').prepend(d); setTimeout(() => d.remove(), 6000); }
+
+/* ---------- 24 Dec 2026 (Lakshay): the PDF itself goes to the client from the company WhatsApp number ---------- */
+function sendBox(what) {
+  return '<button class="gold" id="snd" disabled>Send PDF to client</button><p class="muted" id="sndi" data-w="' + esc(what) + '" style="margin:6px 0"><span class="spin"></span>Checking the number…</p>';
+}
+async function sendWire(who) {
+  const b = $('#snd'), i = $('#sndi'), w = i.dataset.w;
+  const bad = t => { i.innerHTML = '<span style="color:#b3261e">' + esc(t) + '</span>'; };
+  b.onclick = async () => {
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>Sending…';
+    try { const k = await api('sendpdf', who, 1); b.textContent = '✓ Sent'; i.innerHTML = '<b>' + esc(k.msg) + '</b>'; }
+    catch (e) { b.textContent = 'Send PDF to client'; b.disabled = false; bad(e.message); }
+  };
+  try {
+    const k = await api('sendinfo', who);
+    if (k.why) return bad(k.why);
+    b.disabled = false;
+    i.innerHTML = esc(w) + ', from the company WhatsApp to <b>' + esc(k.phone) + '</b>.' + (k.last ? '<br>Last sent: ' + esc(k.last) : '');
+  } catch (e) { bad(e.message); }
+}
 
 /* ---------- one bill: items, open PDF, send on WhatsApp ---------- */
 async function bill(party, line, back) {
@@ -615,13 +637,11 @@ async function bill(party, line, back) {
       '<div class="bal"><div class="big" style="font-size:20px">' + inr(b.total) + '</div>' + (b.type === 'Credit Note' ? (b.due > 0.5 ? '<span class="pill">Not adjusted ' + inr(b.due) + '</span>' : '<span class="pill ok">Adjusted</span>') : (b.due > 0.5 ? '<span class="pill warn">Due ' + inr(b.due) + '</span>' : '<span class="pill ok">Paid</span>')) + '</div></div>';
     h += '<div class="lg" style="margin-top:10px">' + b.items.map(it => '<div class="r"><div>' + esc(it.name) + '<div class="muted">' + esc(it.qty) + ' × ' + inr(it.price) + (it.disc ? ' (−' + it.disc + '%)' : '') + '</div></div><div class="a">' + inr(it.total) + '</div></div>').join('') + '</div>';
     if (b.tax) h += '<div class="sum2" style="margin-top:8px"><div>Taxable</div><div class="v">' + inr(b.untaxed) + '</div><div>GST</div><div class="v">' + inr(b.tax) + '</div><div><b>Total</b></div><div class="v"><b>' + inr(b.total) + '</b></div></div>';
-    h += '<div class="row" style="margin-top:14px"><button class="gold" id="wa">Send on WhatsApp</button><button class="ghost" id="op">Open PDF</button></div>';
+    h += '<div style="height:14px"></div>' + sendBox('This ' + (b.type === 'Credit Note' ? 'credit note' : 'bill')) + '<div style="height:12px"></div><div class="row"><button class="pri" id="sh">Share PDF</button><button class="ghost" id="op">Open PDF</button></div>';
     $('#bb').innerHTML = h;
     $('#op').onclick = () => { location.href = b.url; };
-    $('#wa').onclick = async () => {
-      try { const k = await api('bill', { move: line.mid, share: 1 }); location.href = 'https://wa.me/' + (k.bill.wa || '') + '?text=' + encodeURIComponent(k.bill.text); }
-      catch (e) { $('#bb').insertAdjacentHTML('afterbegin', errBox(e.message)); }
-    };
+    $('#sh').onclick = () => { location.href = b.share_url; };
+    sendWire({ move: line.mid });
   } catch (e) { $('#bb').innerHTML = errBox(e.message); }
 }
 
