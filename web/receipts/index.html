@@ -237,7 +237,7 @@ async function home() {
   if (kd === 'office' || kd === 'absent') $('#new').outerHTML = '<div class="err" style="margin:0">' + (kd === 'office' ? 'Office day today – no receipts. · आज ऑफिस डे है, रसीद नहीं कटेगी।' : 'Absent today – no receipts.') + '</div>';
   else if (typeof FD !== 'undefined' && FD.st && !FD.st.day) $('#new').outerHTML = '<button class="gold" id="new2">Choose today first (Day tab) · पहले आज का दिन चुनें</button>';
   if ($('#new2')) $('#new2').onclick = dayHome;
-  if ($('#new')) $('#new').onclick = () => { S.fromVisit = false; S.client = null; S.mode = 'cash'; S.amount = ''; S.photo = ''; S.shot = ''; S.key = rnd(32); getGeo(); pickClient(); };
+  if ($('#new')) $('#new').onclick = () => { S.fromVisit = false; S.client = null; S.mode = 'cash'; S.amount = ''; S.photo = ''; S.shot = ''; S.extra = null; S.key = rnd(32); getGeo(); pickClient(); };
   try {
     const j = await api('mine');
     S.me = j.me; setWho();
@@ -320,6 +320,7 @@ function pickClient() {
   run();
 }
 
+const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 /* ---------- step 2: amount + mode ---------- */
 function amountStep(msg) {
   setBack(pickClient);
@@ -330,7 +331,7 @@ function amountStep(msg) {
     '<div id="words" class="muted" style="margin-top:4px"></div>' +
     '<label>Mode</label><div class="row modes"><button data-m="cash">Cash</button><button data-m="cheque">Cheque</button><button data-m="upi">UPI / NEFT</button></div>' +
     '<div id="chq" class="hidden"><label>Cheque no.</label><input id="cno" inputmode="numeric" maxlength="12"><label>Bank</label><input id="cbank" maxlength="40" placeholder="e.g. HDFC, SBI"><label>Cheque date / चेक की तारीख (PDC: date written on the cheque)</label><input id="cdate" type="date"></div>' +
-    '<div id="upi" class="hidden"><label>Payment screenshot from the client (required)</label><input id="shot" type="file" accept="image/*"><div id="shotprev"></div><label>UPI ref / UTR (optional)</label><input id="utr" maxlength="30"></div>' +
+    '<div id="upi" class="hidden"><label>Date the client paid / पेमेंट की तारीख (see the screenshot)</label><input id="pdt" type="date" max="' + istToday() + '" value="' + esc((S.extra && S.extra.paid_date) || istToday()) + '"><div id="pdn" class="muted" style="margin-top:4px"></div><label>Payment screenshot from the client (required)</label><input id="shot" type="file" accept="image/*"><div id="shotprev"></div><label>UPI ref / UTR (optional)</label><input id="utr" maxlength="30"></div>' +
     '<label>Note (optional)</label><input id="note" maxlength="200">' +
     '<div style="height:14px"></div><button class="pri" id="next">Next</button></div><button class="ghost" id="back">Back</button>';
   const setMode = m => { S.mode = m; app.querySelectorAll('.modes button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); $('#chq').classList.toggle('hidden', m !== 'cheque'); $('#upi').classList.toggle('hidden', m !== 'upi'); $('#next').textContent = m === 'upi' ? 'Save receipt' : 'Next: client signs'; };
@@ -343,17 +344,26 @@ function amountStep(msg) {
   setMode(S.mode);
   $('#amt').oninput = () => { S.amount = $('#amt').value; $('#words').textContent = +S.amount > 0 ? inr(S.amount) : ''; };
   $('#amt').oninput();
+  const pdNote = () => { const v = $('#pdt').value, t = istToday(); $('#pdn').textContent = v && v < t ? 'Old payment: paid on ' + v.split('-').reverse().join('-') + ', receipt made today.' : ''; };
+  $('#pdt').onchange = $('#pdt').oninput = pdNote; pdNote();
   $('#back').onclick = pickClient;
   $('#shot').onchange = async () => { const f = $('#shot').files[0]; if (!f) return; S.shot = await shrink(f, 1100, 0.6); $('#shotprev').innerHTML = '<img src="data:image/jpeg;base64,' + S.shot + '" style="max-width:100%;max-height:220px;margin-top:8px;border-radius:8px">'; };
   if (S.shot) $('#shotprev').innerHTML = '<img src="data:image/jpeg;base64,' + S.shot + '" style="max-width:100%;max-height:220px;margin-top:8px;border-radius:8px">';
-  $('#next').onclick = () => {
+  $('#next').onclick = async () => {
     const a = +$('#amt').value;
     if (!(a > 0)) return amountStep('Enter the amount.');
     S.amount = $('#amt').value;
-    S.extra = { chq_no: ($('#cno') || {}).value || '', chq_bank: ($('#cbank') || {}).value || '', chq_date: ($('#cdate') || {}).value || '', utr: ($('#utr') || {}).value || '', note: $('#note').value || '' };
+    S.extra = { chq_no: ($('#cno') || {}).value || '', chq_bank: ($('#cbank') || {}).value || '', chq_date: ($('#cdate') || {}).value || '', utr: ($('#utr') || {}).value || '', paid_date: S.mode === 'upi' ? $('#pdt').value : '', note: $('#note').value || '' };
     if (S.mode === 'cheque' && !S.extra.chq_no.trim()) return amountStep('Enter the cheque number.');
     if (S.mode === 'cheque' && !S.extra.chq_date) return amountStep('Enter the cheque date (the date written on the cheque).');
+    if (S.mode === 'upi' && !S.extra.paid_date) return amountStep('Enter the date the client paid.');
+    if (S.mode === 'upi' && S.extra.paid_date > istToday()) return amountStep('The payment date cannot be after today.');
     if (S.mode === 'upi') { if (!S.shot) return amountStep('Attach the client\'s payment screenshot.'); return save(); }
+    if (S.mode === 'cheque') {
+      // same cheque again only after its bank return is entered: checked before the client signs
+      $('#next').disabled = true; $('#next').innerHTML = '<span class="spin"></span>Checking the cheque…';
+      try { await api('chqcheck', { partner: c.id, chq_no: S.extra.chq_no }); } catch (e) { const x = S.extra; amountStep(e.message); $('#cno').value = x.chq_no; $('#cbank').value = x.chq_bank; $('#cdate').value = x.chq_date; return; }
+    }
     signStep();
   };
 }

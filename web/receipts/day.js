@@ -422,7 +422,7 @@ function visitOut(v, d, msg) {
         try { const m = await api('mine', {}, 2); made = (m.receipts || []).filter(r => r.client === V.client && r.state !== 'cancelled' && fdSince(r.when, v.in)); } catch (e) {}
         if (made.length) return fdAlreadyMade(made, V);
         S.client = { id: V.pid, name: V.client, city: '', balance: 0 }; S.mode = V.mode === 'UPI' ? 'upi' : (V.mode === 'Cheque' ? 'cheque' : 'cash');
-        S.amount = V.amount; S.photo = ''; S.shot = ''; S.key = rnd(32); S.fromVisit = true; getGeo(); $('#ttl').textContent = 'Receipt'; return amountStep();
+        S.amount = V.amount; S.photo = ''; S.shot = ''; S.extra = null; S.key = rnd(32); S.fromVisit = true; getGeo(); $('#ttl').textContent = 'Receipt'; return amountStep();
       }
       dayHome();
     } catch (e) { visitOut(v, d, e.message); }
@@ -450,7 +450,7 @@ function fdAlreadyMade(made, V) {
   $('#more').onclick = () => {
     if (!confirm('Make ANOTHER receipt for ' + V.client + '? Already made: ' + made.length + ' receipt(s), total Rs ' + tot + '.')) return;
     S.client = { id: V.pid, name: V.client, city: '', balance: 0 }; S.mode = V.mode === 'UPI' ? 'upi' : (V.mode === 'Cheque' ? 'cheque' : 'cash');
-    S.amount = ''; S.photo = ''; S.shot = ''; S.key = rnd(32); S.fromVisit = true; getGeo(); $('#ttl').textContent = 'Receipt'; amountStep();
+    S.amount = ''; S.photo = ''; S.shot = ''; S.extra = null; S.key = rnd(32); S.fromVisit = true; getGeo(); $('#ttl').textContent = 'Receipt'; amountStep();
   };
 }
 
