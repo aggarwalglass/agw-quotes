@@ -653,7 +653,11 @@ try:
         if (P.get('share') or '') == '1':
             p.message_post(body='Ledger statement (%s to %s) shared on WhatsApp by %s from the receipt app.' % (
                 d1.strftime('%d/%m/%Y'), d2.strftime('%d/%m/%Y'), u.name), subtype_xmlid='mail.mt_note')
-        out = {'ok': True, 'url': url, 'name': fname, 'wa': wa.replace('+', ''), 'text': text}
+        if (P.get('share') or '') == 'file':
+            p.message_post(body='Ledger statement (%s to %s) PDF opened for sharing by %s from the receipt app.' % (
+                d1.strftime('%d/%m/%Y'), d2.strftime('%d/%m/%Y'), u.name), subtype_xmlid='mail.mt_note')
+        out = {'ok': True, 'url': url, 'name': fname, 'wa': wa.replace('+', ''), 'text': text,
+               'share_url': '%s/website/action/agw-share?i=%s&t=%s' % (base_url, att.id, att.access_token)}
 
     elif op == 'setmobile':
         # 3 Dec 2026 (Lakshay): a MISSING number can be added straight away; changing or deleting an existing number
@@ -741,7 +745,25 @@ try:
         out = {'ok': True, 'bill': {'id': mv.id, 'no': mv.name or '', 'type': kind,
                                     'date': mv.invoice_date.strftime('%d/%m/%Y') if mv.invoice_date else '',
                                     'untaxed': round(mv.amount_untaxed, 2), 'tax': round(mv.amount_tax, 2), 'total': round(mv.amount_total, 2),
-                                    'due': round(mv.amount_residual, 2), 'items': items, 'url': url, 'wa': wa_number(p).replace('+', ''), 'text': text}}
+                                    'due': round(mv.amount_residual, 2), 'items': items, 'url': url, 'share_url': '%s/website/action/agw-share?i=%s&t=%s' % (base_url, att.id, tok), 'wa': wa_number(p).replace('+', ''), 'text': text}}
+
+    elif op in ('sendinfo', 'sendpdf'):
+        # 24 Dec 2026 (Lakshay): the PDF itself goes to the client from the company WhatsApp number (approved templates).
+        # sendinfo = number, last sent, reason if it cannot go; sendpdf = send. Own parties only.
+        dv = need_device()
+        u = dv.x_user_id
+        kind = 'bill' if P.get('move') else 'ledger'
+        if kind == 'bill':
+            mv = SU['account.move'].browse(int(P.get('move') or 0)).exists()
+            if not mv:
+                raise UserError('Bill not found.')
+            own_party(u, mv.commercial_partner_id.id)
+            rid = mv.id
+        else:
+            rid = own_party(u, P.get('partner')).id
+        res = SU['ir.actions.server'].browse(int(ICP.get_param('agw.pdf.core_action_id') or 0)).with_context(
+            agw_kind=kind, agw_id=rid, agw_do='send' if op == 'sendpdf' else 'info', agw_by='%s (receipt app)' % u.name).run()
+        out = res['params']
 
     elif op == 'fixwa':
         # own parties whose bills could not go on WhatsApp (flag x_wa_problem set by actions 2008 / 2013)

@@ -1,0 +1,14 @@
+# AGW share page (24 Dec 2026): opened by the Receipts app in the phone's browser. Fetches one PDF by its private link and
+# opens the phone's share screen with the PDF file. i = attachment id, t = its access token.
+i = ''.join([c for c in (request.params.get('i') or '') if c.isdigit()])[:12]
+t = ''.join([c for c in (request.params.get('t') or '') if c.isalnum() or c == '-'])[:80]
+html = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Share PDF</title>
+<style>body{margin:0;font:17px/1.5 Roboto,Arial,sans-serif;background:#f5f2ec;color:#23272b;text-align:center}main{max-width:420px;margin:12vh auto 0;padding:0 18px}.c{background:#fff;border-radius:16px;padding:24px 18px;border:1px solid #e4dfd4}button{width:100%;border:0;border-radius:12px;padding:16px;font-size:18px;font-weight:700;margin-top:14px;background:#1fa855;color:#fff}button:disabled{background:#b9beba}button.g{background:#eee;color:#333}p{margin:6px 0;color:#666;font-size:15px}#n{font-weight:700;color:#23272b;overflow-wrap:anywhere}</style></head>
+<body><main><div class="c"><div style="font-size:44px">&#128196;</div><p id="n">Preparing the PDF...</p><button id="s" disabled>Share PDF</button><button id="d" class="g" disabled>Download</button><p id="m">Tap Share PDF, choose WhatsApp, then the client.</p></div></main>
+<script>
+var F=null,U='/web/content/@I@?access_token=@T@',s=document.getElementById('s'),d=document.getElementById('d'),m=document.getElementById('m'),n=document.getElementById('n');
+fetch(U).then(function(r){if(!r.ok)throw 0;var h=r.headers.get('content-disposition')||'',x=/filename\\*=UTF-8''([^;]+)/i.exec(h),y=/filename="?([^";]+)"?/i.exec(h);var name=x?decodeURIComponent(x[1]):(y?y[1]:'AGW.pdf');name=name.replace(/^App - /,'').replace(/[\\/\\\\]/g,'-');return r.blob().then(function(b){F=new File([b],name,{type:'application/pdf'});n.textContent=name;s.disabled=false;d.disabled=false;var ok=false;try{ok=!!(navigator.canShare&&navigator.canShare({files:[F]}));}catch(e){}if(!ok){s.style.display='none';m.textContent='This browser cannot share files. Download the PDF and attach it in WhatsApp, or open this page in Chrome.';}});}).catch(function(){n.textContent='The PDF could not be opened. Go back to the app and try again.';});
+s.onclick=function(){navigator.share({files:[F]}).catch(function(e){if(e&&e.name!=='AbortError')m.textContent='Sharing did not work. Use Download.';});};
+d.onclick=function(){var u=URL.createObjectURL(F),a=document.createElement('a');a.href=u;a.download=F.name;document.body.appendChild(a);a.click();a.remove();};
+</script></body></html>'''.replace('@I@', i).replace('@T@', t)
+response = request.make_response(html, headers=[('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
