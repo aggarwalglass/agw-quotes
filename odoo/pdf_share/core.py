@@ -43,7 +43,8 @@ elif do == 'send':
     if last and last.create_date > datetime.datetime.now() - datetime.timedelta(minutes=2):
         raise UserError('This was sent to the client just now. Please wait 2 minutes before sending it again.')
     if not env.context.get('agw_test'):
-        env['whatsapp.composer'].with_context(active_model=rec._name, active_ids=rec.ids, active_id=rec.id).create({'res_model': rec._name, 'res_ids': str(rec.ids), 'wa_template_id': tmpl.id}).action_send_whatsapp_template()
+        # as the system user: the app calls this without a login, and the template fields are not readable for that user
+        env['whatsapp.composer'].with_user(1).sudo().with_context(active_model=rec._name, active_ids=rec.ids, active_id=rec.id).create({'res_model': rec._name, 'res_ids': str(rec.ids), 'wa_template_id': tmpl.id}).action_send_whatsapp_template()
     rec.message_post(body='%s sent to %s as a PDF from the company WhatsApp by %s.' % (what, wa, by), subtype_xmlid='mail.mt_note')
     out['msg'] = '%s sent to %s from the company number.' % (what, out['phone'])
 action = {'type': 'ir.actions.client', 'tag': 'agw_pdf_result', 'params': out}
