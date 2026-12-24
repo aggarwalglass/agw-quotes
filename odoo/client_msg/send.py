@@ -36,7 +36,6 @@ if test or (ICP.get_param('agw.lc.enabled') == '1' and 600 <= hm <= 1110 and ist
     day0 = now.replace(hour=0, minute=0, second=0, microsecond=0) if ist.hour >= 6 else now
     left = int(ICP.get_param('agw.lc.daily_max') or 150) - M.search_count([('x_sent_at', '>=', day0)])
     todo = M.browse(test) if test else M.search([('x_state', '=', 'queued')], order='id asc', limit=max(0, min(8, left)))
-    since = ist.date() - datetime.timedelta(days=7)
     for r in todo:
         p = r.x_partner_id
         tpl = env['whatsapp.template'].sudo().browse(int(ICP.get_param('agw.lc.tpl_' + r.x_kind) or 0)).exists()
@@ -48,8 +47,9 @@ if test or (ICP.get_param('agw.lc.enabled') == '1' and 600 <= hm <= 1110 and ist
         if r.x_kind == 'ledger':
             ls = AML.search([('partner_id', 'child_of', p.id), ('parent_state', '=', 'posted'), ('account_id.account_type', 'in', ['asset_receivable', 'liability_payable'])])
             bal = round(sum(ls.mapped('balance')), 2)
-            if not test and ls.filtered(lambda l: l.date >= since and (l.move_type in ('out_invoice', 'out_refund') or l.credit > 0)):
-                r.write({'x_state': 'skipped', 'x_note': 'A bill or payment came in the last 7 days'})
+            # the ledger already goes with every wholesale bill (not with payments)
+            if not test and env['whatsapp.message'].sudo().search_count([('mobile_number', '=', p.x_wa_mobile), ('wa_template_id', '=', 21), ('state', 'in', ['sent', 'delivered', 'read', 'replied']), ('create_date', '>=', now - datetime.timedelta(days=7))]):
+                r.write({'x_state': 'skipped', 'x_note': 'Ledger already sent in the last 7 days'})
                 continue
             if abs(bal) < 1:
                 r.write({'x_state': 'skipped', 'x_note': 'Balance is nil'})
