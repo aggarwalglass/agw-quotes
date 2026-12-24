@@ -17,7 +17,10 @@ if p:
             raise UserError('Pick one of the Sundry Debtors groups.')
     elif int(env.context.get('agw_user') or 0) in MAP and not [k for k in INTERNAL if k in (p.name or '').upper()]:
         # a client already in a group stays there; only the missing half (tag or account) is filled
-        if not have:
+        code = p.property_account_receivable_id.code or ''
+        if not have and code.startswith('1004') and code != '100400':
+            new = groups.filtered(lambda c: c.name[:6] == code)[:1]
+        elif not have:
             new = CAT.browse(MAP[int(env.context.get('agw_user'))])
         elif len(have) == 1:
             new = have
