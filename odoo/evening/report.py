@@ -26,9 +26,19 @@ def esc(s):
 
 
 def table(heads, rows, right):
-    h = '<table><tr>' + ''.join(['<th%s>%s</th>' % (' class="r"' if i in right else '', x) for i, x in enumerate(heads)]) + '</tr>'
+    h = '<table><tr>'
+    n = 0
+    for x in heads:
+        h += '<th%s>%s</th>' % (' class="r"' if n in right else '', x)
+        n += 1
+    h += '</tr>'
     for r in rows:
-        h += '<tr>' + ''.join(['<td%s>%s</td>' % (' class="r"' if i in right else '', esc(x)) for i, x in enumerate(r)]) + '</tr>'
+        h += '<tr>'
+        n = 0
+        for x in r:
+            h += '<td%s>%s</td>' % (' class="r"' if n in right else '', esc(x))
+            n += 1
+        h += '</tr>'
     return h + '</table>'
 
 
