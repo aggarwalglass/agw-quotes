@@ -21,6 +21,7 @@ DROP = ('staff', 'imprest', 'impest', 'salary', 'sales', 'sale', 'service', 'sev
         'store', 'keeper', 'digital', 'marketing', 'hr', 'eop', 'wholesale', 'recovery', 'helper', 'executive', '(orders)')
 COMMON = ('singh', 'kumar', 'kaur', 'sharma', 'jindal', 'ji', 'sir', 'bhai', 'rani', 'team')
 OWN_WA = '7087022462'
+WEEK = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 
 
 def ids_of(key, default):
@@ -40,7 +41,7 @@ def unpack(s):
 def clean(name):
     words = [w for w in (name or '').replace(' - ', ' ').replace('-', ' ').split() if w.lower() not in DROP and not w.isdigit()]
     words = [w.capitalize() if (w.isupper() or w.islower()) else w for w in words]
-    return ' '.join(words) or (name or '')
+    return ' '.join(words) if words and words != ['Team'] else (name or '')
 
 
 def add_person(st, p, uid, role):
@@ -75,6 +76,31 @@ def team():
     for e in emps:
         add_person(st, e.work_contact_id, 0, dept.get(e.work_contact_id.id) or 'Staff')
     return sorted(st['rows'], key=lambda r: r['name'].lower())
+
+
+def day_of(w):
+    # the spoken day -> (date or None, note). The app counts the days itself; the AI only says which day was spoken.
+    w = (w or '').strip().lower()
+    if w in ('today', 'tonight'):
+        return today, ''
+    if w == 'tomorrow':
+        return today + datetime.timedelta(days=1), ''
+    if w == 'day after tomorrow':
+        return today + datetime.timedelta(days=2), ''
+    if w.startswith('+') and digits(w) and int(digits(w)) <= 400:
+        return today + datetime.timedelta(days=int(digits(w))), ''
+    if w in WEEK:
+        n = (WEEK.index(w) - today.weekday()) % 7
+        return today + datetime.timedelta(days=n or 7), '' if n else 'Today is also %s, so it is set to next %s' % (w.capitalize(), w.capitalize())
+    try:
+        d = datetime.datetime.strptime(w, '%Y-%m-%d').date()
+    except Exception:
+        return None, ''
+    if d < today and (today - d).days > 180:
+        d = d + datetime.timedelta(days=365 if d.month > 2 or (d.year + 1) % 4 else 366)
+    if d < today:
+        return today, 'The date said has already passed, so it is set to today'
+    return d, ''
 
 
 def device():
@@ -166,7 +192,7 @@ try:
     elif op == 'team':
         me = need_device()
         out = {'ok': True, 'me': clean(me.name), 'me_id': me.id, 'all': me.id in ids_of('agw.vd.see_all_partner_ids', '2688'), 'today': today.isoformat(),
-               'team': [{'id': r['id'], 'name': r['name'], 'role': r['role'], 'wa': r['wa'], 'todo': bool(r['uid'])} for r in team()]}
+               'team': [{'id': r['id'], 'name': r['name'], 'role': r['role'], 'wa': r['wa'], 'todo': bool(r['uid']), 'aka': (r['alias'] or [''])[0]} for r in team()]}
 
     elif op == 'parse':
         me = need_device()
@@ -175,12 +201,11 @@ try:
             raise UserError('Nothing was heard. Please speak again.')
         people = team()
         byid = dict((r['id'], r) for r in people)
-        days = ', '.join(['%s = %s' % ((today + datetime.timedelta(days=i)).strftime('%A'), (today + datetime.timedelta(days=i)).isoformat()) for i in range(8)])
         roster = '\n'.join(['%s | %s | %s' % (r['id'], ' / '.join([r['name']] + r['alias']), r['role']) for r in people])
         prompt = '''You split spoken work instructions of a glass and window company in Punjab, India into separate tasks. The speech is Hindi, Punjabi, Hinglish or English, written by speech recognition, so names and words can be misspelled.
 
 Speaker: %s (id %s). "Me", "mujhe", "mainu" = the speaker.
-Today is %s (%s), time now %s. Dates: %s. kal = tomorrow, parso = day after tomorrow.
+Use %s only as the year and month when a date such as "30 December" is spoken. Do not work out any other date yourself.
 
 STAFF (id | names | department):
 %s
@@ -195,10 +220,10 @@ Reply with ONLY a JSON array, no other text. One object for each separate task a
  "hi": the same instruction in simple Hindi in Devanagari script, at most 110 characters,
  "note_en": extra details that were spoken (client, site, sizes, amounts, reason) in English, or "",
  "note_hi": the same details in Hindi, or "",
- "due": "YYYY-MM-DD" or null if no day was said,
+ "day": the day by which it must be done, exactly one of: "today" (aaj, ajj, or only a time was said), "tomorrow" (kal, bhalke), "day after tomorrow" (parso), a weekday such as "monday", "+N" for "in N days" ("+7" for one week), "YYYY-MM-DD" for a spoken calendar date, or null if no day or time was said,
  "time": "HH:MM" in 24 hours or null}
 Rules: keep every client name, number, size and amount exactly as spoken. Never invent anything. If a name could be two people, use id null.''' % (
-            clean(me.name), me.id, today.isoformat(), today.strftime('%A'), lnow.strftime('%H:%M'), days, roster, said.replace('<', ' ').replace('>', ' '))
+            clean(me.name), me.id, today.strftime('%B %Y'), roster, said.replace('<', ' ').replace('>', ' '))
         items, auto = [], True
         try:
             ans = SU['ai.agent'].browse(int(ICP.get_param('agw.vd.agent_id') or 1)).get_direct_response(prompt)
@@ -209,7 +234,7 @@ Rules: keep every client name, number, size and amount exactly as spoken. Never 
             auto = False
         if not auto or not items:
             auto = False
-            items = [{'heard': said, 'id': None, 'en': said[:110], 'hi': said[:110], 'note_en': said if len(said) > 110 else '', 'note_hi': said if len(said) > 110 else '', 'due': None, 'time': None}]
+            items = [{'heard': said, 'id': None, 'en': said[:110], 'hi': said[:110], 'note_en': said if len(said) > 110 else '', 'note_hi': said if len(said) > 110 else '', 'day': None, 'time': None}]
         res = []
         for it in items[:15]:
             if not isinstance(it, dict):
@@ -230,15 +255,12 @@ Rules: keep every client name, number, size and amount exactly as spoken. Never 
             else:
                 pid = aid
                 flags.append(('Check the name. Heard "%s"' % heard[:40]) if (heard and auto) else 'Choose the person')
-            due = str(it.get('due') or '')
-            try:
-                dd = datetime.datetime.strptime(due, '%Y-%m-%d').date()
-                if dd < today:
-                    dd = today
-                    flags.append('The date had already passed, so it is set to today')
-            except Exception:
+            dd, why = day_of(str(it.get('day') or ''))
+            if why:
+                flags.append(why)
+            if not dd:
                 dd = today if lnow.hour < 18 else today + datetime.timedelta(days=1)
-                flags.append('No date was said, so it is set to %s' % ('today' if dd == today else 'tomorrow'))
+                flags.append('No day was said, so it is set to %s' % ('today' if dd == today else 'tomorrow'))
             tm = str(it.get('time') or '')
             try:
                 tm = datetime.datetime.strptime(tm, '%H:%M').strftime('%H:%M')
