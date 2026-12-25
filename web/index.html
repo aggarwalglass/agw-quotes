@@ -1345,7 +1345,7 @@ function viewEdit(){
   <section class="panel"><h2>Bill to</h2><div class="grid two">
     <label class="f">Client name<input id="c-name" data-c="name" autocomplete="off" value="${esc(cl.name)}" placeholder="Tap to pick a saved client, or type a new name"></label>
     <label class="f">Company / site<input id="c-company" data-c="company" value="${esc(cl.company)}"></label>
-    <label class="f">Phone<input id="c-phone" data-c="phone" inputmode="tel" value="${esc(cl.phone)}"></label>
+    <label class="f">Phone<input id="c-phone" data-c="phone" inputmode="tel" value="${esc(cl.phone)}"><span id="c-phone-note" style="font-size:12px;text-transform:none;letter-spacing:0;font-weight:400"></span></label>
     <label class="f">Email<input id="c-email" data-c="email" type="email" value="${esc(cl.email)}"></label>
     <label class="f">GSTIN<input id="c-gstin" data-c="gstin" value="${esc(cl.gstin)}"></label>
     <label class="f">PIN code *<input id="c-pin" data-c="pin" inputmode="numeric" maxlength="6" value="${esc(cl.pin||"")}" placeholder="6-digit PIN"></label>
@@ -1403,7 +1403,7 @@ function viewEdit(){
   ${q.id ? (q.odoo && q.odoo.name ? `<section class="panel"><div class="row note"><b>In Odoo: ${esc(q.odoo.name)}</b><span>&nbsp;· ${esc(q.odoo.partner||"")} · sent ${esc(q.odoo.at||"")} by ${esc(q.odoo.by||"")}</span></div></section>` :
     state.odooForm ? `<section class="panel"><div class="note"><b>Send to Odoo.</b> Only for a final quote. The client is found in Odoo by mobile number, or created.</div><div class="grid two">
       <label class="f">Client name<input id="o-name" value="${esc(cl.name)}"></label>
-      <label class="f">Mobile (10 digits)<input id="o-phone" inputmode="tel" value="${esc(cl.phone)}"></label>
+      <label class="f">Mobile (10 digits)<input id="o-phone" inputmode="tel" value="${esc(cl.phone)}" ${odooRow(cl)?'readonly style="opacity:.65"':""}></label>
       <label class="f">City<input id="o-city" value=""></label>
       <label class="f">PIN code<input id="o-pin" inputmode="numeric" maxlength="6" value="${esc(cl.pin||"")}"></label>
       <label class="f">GSTIN (if any)<input id="o-gstin" value="${esc(cl.gstin)}"></label>
@@ -1830,7 +1830,9 @@ function bind(){
   document.querySelectorAll("[data-ch-add]").forEach(b => b.addEventListener("click", () => { q.charges = q.charges || []; q.charges.push({name:b.dataset.chAdd, amt:"", gst:18, mode: inclQ(q) ? "incl" : "extra"}); state.dirty=true; render(); const el = $(`#ch-amt-${q.charges.length-1}`); el && el.focus(); }));
   { const sp = document.getElementById("q-sp"); if(sp) sp.addEventListener("change", () => { const st = staffOf(sp.value); q.sp = st ? {id:st.id, name:st.name||"", phone:st.phone||""} : null; mark(); }); }
   document.querySelectorAll("[data-c]").forEach(el => el.addEventListener("input", () => {
+    if(el.dataset.c==="phone" && odooRow(q.client)){ lockPhone(); return; }
     q.client[el.dataset.c] = el.value; mark();
+    if(el.dataset.c==="name") checkClient(700);
     if(el.dataset.c==="name"){ const lw = el.value.trim().toLowerCase(); const c = state.clients.find(x=>String(x.name||"").toLowerCase()===lw) || cLook.rows.find(x=>String(x.name||"").toLowerCase()===lw); if(c){ Object.assign(q.client,{company:c.company||"",phone:c.phone||"",email:c.email||"",address:c.address||"",gstin:c.gstin||"",state:c.state||"",pin:c.pin||""}); applyPin(q.client, q); rerenderKeep(el.id); toast("Filled from saved client"); } }
     if(el.dataset.c==="pin"){ const d = el.value.replace(/\D/g,"").slice(0,6); if(d!==el.value){ el.value = d; q.client.pin = d; } if(d.length===6){ if(!applyPin(q.client, q)) toast("PIN code not recognised"); rerenderKeep(el.id); } else if(q.client.state){ q.client.state = ""; rerenderKeep(el.id); } }
   }));
@@ -1858,6 +1860,8 @@ function bind(){
       return ""; };
     attachPicker(inp, rows);
   });
+  checkClient(0);
+  { const ph = document.getElementById("c-phone"); if(ph) ph.addEventListener("blur", () => setTimeout(lockPhone, 0)); }
   // Pavas 12 Dec 2026: tapping Client name opens the list of saved clients (no need to type first); typing filters it.
   { const cn = document.getElementById("c-name");
     if(cn){
@@ -1943,8 +1947,10 @@ function bind(){
   on("odooSend","click", async () => {
     const v = id => ($("#"+id) ? $("#"+id).value.trim() : "");
     const client = {name:v("o-name"), phone:v("o-phone"), city:v("o-city"), gstin:v("o-gstin").toUpperCase(), address:v("o-address"), pin:v("o-pin").replace(/\D/g,""), state:pinState(v("o-pin"))||(q.client||{}).state||""};
-    if(!client.name || client.phone.replace(/\D/g,"").slice(-10).length!==10 || !client.city || !pinState(client.pin)){ toast("Name, 10-digit mobile, city and PIN code are needed"); return; }
     const b=$("#odooSend"); if(b){ b.disabled=true; b.textContent="Sending..."; }
+    try{ await Promise.race([ensureClient(client.name), new Promise(ok => setTimeout(ok, 8000))]); }catch(e){}
+    { const row = odooRow(client); if(row) client.phone = row.phone; }
+    if(!client.name || !mob10(client.phone) || !client.city || !pinState(client.pin)){ if(b){ b.disabled=false; b.textContent="Send to Odoo"; } toast("Name, 10-digit mobile, city and PIN code are needed"); return; }
     try{
       let r = await api("toOdoo", {id:q.id, client});
       if(r.error && /is already in Odoo as/i.test(r.error)){
@@ -1955,6 +1961,7 @@ function bind(){
         r = await api("toOdoo", {id:q.id, client});
       }
       if(r.error) throw new Error(r.error);
+      delete cOdoo[nameKey(client.name)];
       q.odoo = {name:r.odoo, partner:r.partner||client.name, at:new Date().toLocaleString("en-IN"), by:(gate.me&&gate.me.name)||""};
       const inList = state.quotes.find(x=>x.id===q.id); if(inList) inList.odoo = q.odoo;
       state.odooForm=false; render(); toast("Sent to Odoo: " + r.odoo + (r.newClient ? " (new client created)" : ""));
@@ -2006,6 +2013,31 @@ function odooClients(qs, onDone){
   }).catch(e => { if(cLook.busy === q){ cLook.busy = ""; cLook.err = String(e.message||e); onDone && onDone(); } });
   return [];
 }
+// Lakshay 25 Dec 2026: a client who is already in Odoo keeps Odoo's mobile number here. The team cannot change it in the
+// app (a wrong digit made a second contact); accounts (Vidhi / Kalra) correct it in Odoo and it follows here.
+const mob10 = v => { let d = String(v||"").replace(/\D/g,""); if(d.length === 12 && d.startsWith("91")) d = d.slice(2); else if(d.length === 11 && d[0] === "0") d = d.slice(1); return /^[6-9]\d{9}$/.test(d) ? d : ""; };
+const nameKey = v => String(v||"").toUpperCase().replace(/[^A-Z0-9\u0900-\u0DFF]/g,"");
+const cOdoo = {};   // name -> {t, rows} : the contacts of exactly this name in Odoo
+function odooRow(cl){ const h = cOdoo[nameKey((cl||{}).name)]; if(!h || !h.rows) return null;
+  const ok = h.rows.filter(x => mob10(x.phone)), m = mob10((cl||{}).phone);
+  return ok.find(x => mob10(x.phone) === m) || (ok.length === 1 ? ok[0] : null); }
+async function ensureClient(name){
+  const k = nameKey(name); if(k.length < 3) return;
+  const h = cOdoo[k]; if(h && h.p) return h.p; if(h && Date.now() - h.t < 300000) return;
+  const n = {t:Date.now(), rows:h ? h.rows : null}; cOdoo[k] = n;
+  n.p = glassOp("go_action", {act:"csearch", q:String(name).trim()}).then(r => { n.rows = (r.rows||[]).filter(x => nameKey(x.n) === k).map(x => ({name:x.n, phone:x.p||""})); n.t = Date.now(); }, () => { n.t = 0; }).then(() => { n.p = null; });
+  return n.p;
+}
+function lockPhone(){ // paints the lock without redrawing the screen (the keyboard stays open)
+  const q = state.edit; if(state.view !== "edit" || !q || !q.client) return;
+  const row = odooRow(q.client), el = document.getElementById("c-phone"), nt = document.getElementById("c-phone-note"); if(!el) return;
+  if(row && mob10(q.client.phone) !== mob10(row.phone)){ const was = String(q.client.phone||"").trim(); q.client.phone = row.phone; state.dirty = true; if(was) toast(`Phone corrected from Odoo: ${row.phone}`); }
+  if(row){ el.value = q.client.phone; }
+  el.readOnly = !!row; el.style.opacity = row ? ".65" : "";
+  if(nt) nt.textContent = row ? "\uD83D\uDD12 Number from Odoo. Only Vidhi or Kalra can change it. A different client? Add the place to the name." : (el.value.trim() && !mob10(el.value) && document.activeElement !== el ? "Check the number: a mobile has 10 digits." : "");
+}
+let lockTimer = null;
+function checkClient(ms){ clearTimeout(lockTimer); lockPhone(); lockTimer = setTimeout(() => { const q = state.edit; if(state.view === "edit" && q && q.client) ensureClient(q.client.name).then(lockPhone); }, ms||0); }
 // Pavas 12 Dec 2026: the Item box also searches the products the office keeps in Odoo.
 const pLook = {q:"", rows:[], busy:"", err:""};
 function odooProducts(qs, onDone){
@@ -2067,10 +2099,16 @@ function openQuote(q){ let relink = false; if(wrongOdooLink(q)){ const was = q.o
    if(back) q.priceMode = "incl"; if(!q.priceMode) q.priceMode = "extra"; } q.gstOn = true; if(q.client) applyPin(q.client, q); (q.items||[]).forEach(it => { it.gst = gstRate(it.gst); }); q.freightGst = gstRate(q.freightGst); state.edit=q; state.dirty=!q.id || relink; state.confirmDel=false; state.view="edit"; render(); window.scrollTo(0,0); }
 
 /* ---------- save ---------- */
+let savingQuote = false;
 async function saveQuote(){
   const q = state.edit; if(!db) return false;
   if(!q.client.name.trim()){ toast("Add the client name before saving"); $("#c-name")?.focus(); return false; }
   if(!pinState(q.client.pin)){ toast("Enter the client's 6-digit PIN code"); $("#c-pin")?.focus(); return false; }
+  if(savingQuote) return false; savingQuote = true;
+  try{ await Promise.race([ensureClient(q.client.name), new Promise(ok => setTimeout(ok, 8000))]); }catch(e){} finally{ savingQuote = false; }
+  if(state.edit !== q) return false;
+  lockPhone();
+  if(String(q.client.phone||"").trim() && !odooRow(q.client) && !mob10(q.client.phone)){ toast("Check the client's phone: a mobile number has 10 digits"); $("#c-phone")?.focus(); return false; }
   applyPin(q.client, q);
   if(!q.number || state.quotes.some(x => x.number===q.number && x.id!==q.id)){ const was = q.number; q.number = nextNumber(); if(was) toast(`Quote no. ${was} was taken - saved as ${q.number}`); }
   const body = clone(q); delete body.id;
