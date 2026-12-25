@@ -204,7 +204,7 @@ try:
         roster = '\n'.join(['%s | %s | %s' % (r['id'], ' / '.join([r['name']] + r['alias']), r['role']) for r in people])
         prompt = '''You split spoken work instructions of a glass and window company in Punjab, India into separate tasks. The speech is Hindi, Punjabi, Hinglish or English, written by speech recognition, so names and words can be misspelled.
 
-Speaker: %s (id %s). "Me", "mujhe", "mainu" = the speaker.
+Speaker: %s (id %s). When the speaker wants a reminder for himself ("remind me", "mujhe yaad dilana", "mainu yaad karayi"), use "heard": "me" and his id.
 Use %s only as the year and month when a date such as "30 December" is spoken. Do not work out any other date yourself.
 
 STAFF (id | names | department):
@@ -244,8 +244,8 @@ Rules: keep every client name, number, size and amount exactly as spoken. Never 
             aid = int(aid) if str(aid or '').isdigit() and int(aid) in byid else 0
             cand = matches(heard, people)
             flags = []
-            if aid == me.id and not cand:
-                pid = aid
+            if heard.strip().lower() in ('me', 'myself', 'mujhe', 'mainu', 'i') or (aid == me.id and not cand):
+                pid = me.id if me.id in byid else 0
             elif len(cand) == 1:
                 pid = cand[0]
             elif len(cand) > 1:
