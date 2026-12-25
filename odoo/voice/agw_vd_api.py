@@ -43,37 +43,38 @@ def clean(name):
     return ' '.join(words) or (name or '')
 
 
+def add_person(st, p, uid, role):
+    # st = {'rows', 'nums', 'pids', 'hide', 'alias'}
+    wa = digits(p.x_wa_mobile)[-10:]
+    if p.id in st['hide'] or p.id in st['pids'] or wa == OWN_WA or (wa and wa in st['nums']) or not (wa or uid):
+        return
+    st['pids'].append(p.id)
+    if wa:
+        st['nums'].append(wa)
+    st['rows'].append({'id': p.id, 'name': clean(p.name), 'role': role or '', 'wa': len(wa) == 10, 'num': wa, 'uid': uid, 'alias': st['alias'].get(str(p.id)) or []})
+
+
 def team():
-    hide = ids_of('agw.vd.hide_partner_ids', '3,28028')
     try:
         alias = json.loads(ICP.get_param('agw.vd.alias') or '{}')
     except Exception:
         alias = {}
+    st = {'rows': [], 'nums': [], 'pids': [], 'hide': ids_of('agw.vd.hide_partner_ids', '3,28028'), 'alias': alias}
     emps = SU['hr.employee'].search([('work_contact_id', '!=', False)])
     dept = {}
     for e in emps:
         if e.department_id and not dept.get(e.work_contact_id.id):
             dept[e.work_contact_id.id] = e.department_id.name
-    rows, nums, pids = [], [], []
-
-    def add(p, u, role):
-        wa = digits(p.x_wa_mobile)[-10:]
-        if p.id in hide or p.id in pids or wa == OWN_WA or (wa and wa in nums) or not (wa or u):
-            return
-        pids.append(p.id)
-        if wa:
-            nums.append(wa)
-        rows.append({'id': p.id, 'name': clean(p.name), 'role': role or '', 'wa': len(wa) == 10, 'num': wa, 'uid': u and u.id or 0,
-                     'alias': alias.get(str(p.id)) or []})
     users = SU['res.users'].search([('id', '>', 2)], order='name')
-    for u in users.filtered(lambda x: not x.share):
-        add(u.partner_id, u, dept.get(u.partner_id.id) or 'Office')
-    for u in users.filtered(lambda x: x.share):
-        add(u.partner_id, False, dept.get(u.partner_id.id) or 'TOSTEM team')
+    for u in users:
+        if not u.share:
+            add_person(st, u.partner_id, u.id, dept.get(u.partner_id.id) or 'Office')
+    for u in users:
+        if u.share:
+            add_person(st, u.partner_id, 0, dept.get(u.partner_id.id) or 'TOSTEM team')
     for e in emps:
-        add(e.work_contact_id, False, dept.get(e.work_contact_id.id) or 'Staff')
-    rows.sort(key=lambda r: r['name'].lower())
-    return rows
+        add_person(st, e.work_contact_id, 0, dept.get(e.work_contact_id.id) or 'Staff')
+    return sorted(st['rows'], key=lambda r: r['name'].lower())
 
 
 def device():
@@ -97,15 +98,24 @@ def need_device():
 
 def matches(heard, people):
     # people whose name or other name was really spoken; best match first. More than one = the speaker must choose.
-    toks = [t for t in (heard or '').lower().replace('.', ' ').replace(',', ' ').split() if len(t) > 1]
-    res = []
+    toks = (heard or '').lower().replace('.', ' ').replace(',', ' ').split()
+    best, res = 0, []
     for p in people:
-        keys = p['name'].lower().split() + [w for a in p['alias'] for w in a.lower().split()]
-        if not [t for t in toks if t in keys and t not in COMMON]:
+        keys = p['name'].lower().split()
+        for a in p['alias']:
+            keys += a.lower().split()
+        n, real = 0, False
+        for t in toks:
+            if len(t) > 1 and t in keys:
+                n += 1
+                if t not in COMMON:
+                    real = True
+        if not real or n < best:
             continue
-        res.append((len([t for t in toks if t in keys]), p['id']))
-    top = max([r[0] for r in res]) if res else 0
-    return [r[1] for r in res if r[0] == top]
+        if n > best:
+            best, res = n, []
+        res.append(p['id'])
+    return res
 
 
 def ser(t):
