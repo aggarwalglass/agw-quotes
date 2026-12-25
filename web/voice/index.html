@@ -161,6 +161,7 @@ async function makeTasks(){
 const person=id=>T.team.find(x=>x.id===id);
 const pname=p=>p.name+(p.aka&&!p.name.toLowerCase().includes(p.aka.toLowerCase())?' ('+p.aka+')':'');
 const night=()=>{const h=+new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hourCycle:'h23',timeZone:'Asia/Kolkata'}).format(new Date());return h>=21||h<8;};
+const wday=d=>d?'Due '+new Date(d+'T12:00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'}):'';
 function via(p){if(!p)return '';if(p.wa&&p.todo)return 'Goes to WhatsApp and Odoo To-Do';if(p.wa)return 'Goes to WhatsApp only (no Odoo login)';return 'Goes to Odoo To-Do only (no WhatsApp number in Odoo)';}
 function renderReview(){
   const left=CARDS.filter(c=>!c.res), opts=T.team.map(p=>`<option value="${p.id}">${esc(pname(p))} · ${esc(p.role)}</option>`).join('');
@@ -175,13 +176,13 @@ function renderReview(){
     <label for="t${i}">Task</label><textarea id="t${i}" data-f="title" maxlength="118" rows="2">${esc(c.title)}</textarea>
     <label for="n${i}">Details</label><textarea id="n${i}" data-f="note" maxlength="280" rows="2" placeholder="Optional">${esc(c.note)}</textarea>
     <div class="two"><div><label for="d${i}">Due date</label><input id="d${i}" type="date" data-f="due" min="${esc(T.today)}" value="${esc(c.due)}"></div><div><label for="h${i}">Time</label><input id="h${i}" type="time" data-f="time" value="${esc(c.time)}"></div></div>
-    ${c.err?`<div class="flag">${esc(c.err)}</div>`:''}<div class="via" id="v${i}">${via(person(c.pid))}</div></div>`).join('')}
+    ${c.err?`<div class="flag">${esc(c.err)}</div>`:''}<div class="via"><b id="w${i}">${wday(c.due)}</b></div><div class="via" style="margin-top:2px" id="v${i}">${via(person(c.pid))}</div></div>`).join('')}
   ${left.length?`<div class="card">${night()?`<p class="muted" style="margin:0">It is night, so WhatsApp goes at 8 am. Odoo To-Dos are added now.</p><label class="tick"><input type="checkbox" id="now">Send WhatsApp now</label>`:''}
     <button class="btn g" id="send">Give ${left.length} task${left.length>1?'s':''}</button>${left.length===CARDS.length?'<button class="btn ghost" id="back">Back to what I said</button>':''}</div>`
   :`<button class="btn" id="fresh">Give another task</button>`}`;
   CARDS.forEach((c,i)=>{const s=$('#p'+i);if(s)s.value=String(c.pid);});
   document.querySelectorAll('[data-i]').forEach(el=>{const c=CARDS[+el.dataset.i];
-    el.querySelectorAll('[data-f]').forEach(f=>f.oninput=()=>{const k=f.dataset.f;c[k]=k==='pid'?+f.value:f.value;if(k==='pid')$('#v'+el.dataset.i).textContent=via(person(c.pid));if(k==='title'||k==='note')c.edited=true;});
+    el.querySelectorAll('[data-f]').forEach(f=>f.oninput=()=>{const k=f.dataset.f;c[k]=k==='pid'?+f.value:f.value;if(k==='pid')$('#v'+el.dataset.i).textContent=via(person(c.pid));if(k==='due')$('#w'+el.dataset.i).textContent=wday(c.due);if(k==='title'||k==='note')c.edited=true;});
     el.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{c.pid=+b.dataset.p;c.flags=c.flags.filter(f=>!/^Which /.test(f));renderReview();});});
   document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{CARDS.splice(+b.dataset.x,1);if(!CARDS.length){CARDS=null;renderSpeak();}else renderReview();});
   document.querySelectorAll('#ol button').forEach(b=>b.onclick=()=>{OUTL=b.dataset.o;LS.set('out',OUTL);CARDS.forEach(c=>{if(!c.edited&&!c.res){c.title=c[OUTL];c.note=c['note_'+OUTL];}});renderReview();});

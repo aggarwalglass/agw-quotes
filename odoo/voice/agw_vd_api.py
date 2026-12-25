@@ -220,7 +220,7 @@ Reply with ONLY a JSON array, no other text. One object for each separate task a
  "hi": the same instruction in simple Hindi in Devanagari script, at most 110 characters,
  "note_en": extra details that were spoken (client, site, sizes, amounts, reason) in English, or "",
  "note_hi": the same details in Hindi, or "",
- "day": the day by which it must be done, exactly one of: "today" (aaj, ajj, or only a time was said), "tomorrow" (kal, bhalke), "day after tomorrow" (parso), a weekday such as "monday", "+N" for "in N days" ("+7" for one week), "YYYY-MM-DD" for a spoken calendar date, or null if no day or time was said,
+ "day": the day by which it must be done, exactly one of: "today" (aaj, ajj, or only a time was said), "tomorrow" (kal, bhalke), "day after tomorrow" (parso), the English weekday name if a weekday was said, never a date (somvar = monday, mangalvar / mangal = tuesday, budhvar / budh = wednesday, veervar / guruvar / brihaspativar = thursday, shukravar / shukkar = friday, shanivar / shanichar = saturday, ravivar / itvar / aitvaar = sunday), "+N" for "in N days" ("+7" for one week), "YYYY-MM-DD" for a spoken calendar date, or null if no day or time was said,
  "time": "HH:MM" in 24 hours or null}
 Rules: keep every client name, number, size and amount exactly as spoken. Never invent anything. If a name could be two people, use id null.''' % (
             clean(me.name), me.id, today.strftime('%B %Y'), roster, said.replace('<', ' ').replace('>', ' '))
@@ -255,7 +255,10 @@ Rules: keep every client name, number, size and amount exactly as spoken. Never 
             else:
                 pid = aid
                 flags.append(('Check the name. Heard "%s"' % heard[:40]) if (heard and auto) else 'Choose the person')
-            dd, why = day_of(str(it.get('day') or ''))
+            dw = str(it.get('day') or '')
+            dd, why = day_of(dw)
+            if dd and digits(dw) and dw[:1] != '+' and not digits(said):
+                flags.append('Check the date')
             if why:
                 flags.append(why)
             if not dd:
