@@ -17,6 +17,10 @@ elif (P.get('op') or '') in ('devs', 'devact'):
             if m == 'x_agw_fr_device' and nm.startswith('LA:'):
                 key = nm[3:].split('|')[0]
                 return 'Leads app', LA_NAMES.get(key, key), (nm.split('|')[1] if '|' in nm else dev), r.x_requested_at or r.create_date, True
+            if m == 'x_agw_fr_device' and nm.startswith('VD:'):
+                key = nm[3:].split('|')[0]
+                pn = env['res.partner'].sudo().browse(int(key)).exists() if key.isdigit() else False
+                return 'Voice Tasks app', '%s (%s)' % (pn.name, pn.x_wa_mobile or pn.phone or '-') if pn else '-', (nm.split('|')[1] if '|' in nm else dev), r.x_requested_at or r.create_date, True
             app = {'x_agw_fr_device': 'Staff app (Receipts / Sales)', 'x_agw_rfq_device': 'TOSTEM RFQ app', 'x_agw_arch_device': 'Architect app'}[m]
             who = r.x_user_id.name or '-'
             if m == 'x_agw_rfq_device' and r.x_firm:
