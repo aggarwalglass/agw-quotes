@@ -236,7 +236,7 @@ function renderReview(){
   CARDS.forEach((c,i)=>{const s=$('#p'+i);if(s)s.value=String(c.pid);});
   document.querySelectorAll('[data-i]').forEach(el=>{const c=CARDS[+el.dataset.i];
     el.querySelectorAll('[data-f]').forEach(f=>f.oninput=()=>{const k=f.dataset.f;c[k]=k==='pid'?+f.value:f.value;if(k==='pid')$('#v'+el.dataset.i).textContent=via(person(c.pid));if(k==='due')$('#w'+el.dataset.i).textContent=wday(c.due);if(k==='title'||k==='note')c.edited=true;});
-    el.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{c.pid=+b.dataset.p;c.flags=c.flags.filter(f=>!/^Which /.test(f));renderReview();});});
+    el.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{c.pid=+b.dataset.p;c.flags=c.flags.filter(f=>!/^Which |[Cc]hoose the person$/.test(f));renderReview();});});
   document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{CARDS.splice(+b.dataset.x,1);if(!CARDS.length){CARDS=null;renderSpeak();}else renderReview();});
   document.querySelectorAll('#ol button').forEach(b=>b.onclick=()=>{OUTL=b.dataset.o;LS.set('out',OUTL);CARDS.forEach(c=>{if(!c.edited&&!c.res){c.title=c[OUTL];c.note=c['note_'+OUTL];}});renderReview();});
   if($('#send'))$('#send').onclick=giveAll;

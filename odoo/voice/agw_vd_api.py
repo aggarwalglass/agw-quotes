@@ -321,7 +321,7 @@ Rules: keep every client name, number, size and amount exactly as spoken. Never 
             # who: decided from the words really spoken, not from the AI's guess
             raw = str(it.get('raw') or '').strip()
             raw = raw if raw and raw in said else ''
-            hp = place_in(raw, voc) or str(it.get('heard_place') or '').strip()
+            hp = place_in(raw, voc)
             alone = bool(raw) and len(raw.split()) == 1
             name = heard.split(' ')[0] if alone and heard else heard
             cand = matches(name, people)
@@ -336,6 +336,10 @@ Rules: keep every client name, number, size and amount exactly as spoken. Never 
                     full.append(x)
             if heard.strip().lower() in ('me', 'myself', 'mujhe', 'mainu', 'i') or (aid == me.id and not cand):
                 pid = me.id if me.id in byid else 0
+            elif auto and not raw:
+                # the AI gave a name that is not in the speech: never pick it, only offer it
+                pid = 0
+                flags.append('The name was not clear. Choose the person')
             elif extra and full:
                 pid = 0
                 cand = []
@@ -382,7 +386,7 @@ Rules: keep every client name, number, size and amount exactly as spoken. Never 
             for x in voc.get('places') or []:
                 en, nen = en.replace(x[1], x[0]), nen.replace(x[1], x[0])
                 hi, nhi = hi.replace(x[0], x[1]), nhi.replace(x[0], x[1])
-            res.append({'pid': pid, 'cand': cand if len(cand) > 1 else [], 'en': en or hi, 'hi': hi or en, 'note_en': nen[:280],
+            res.append({'pid': pid, 'cand': cand if len(cand) > 1 or not pid else [], 'en': en or hi, 'hi': hi or en, 'note_en': nen[:280],
                         'note_hi': nhi[:280], 'due': dd.isoformat(), 'time': tm, 'flags': flags})
         out = {'ok': True, 'auto': auto, 'fixes': fixes[:8], 'tasks': res}
 
