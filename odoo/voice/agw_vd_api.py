@@ -84,7 +84,11 @@ def team(everyone=False):
             add_person(st, u.partner_id, 0, dept.get(u.partner_id.id) or 'TOSTEM team')
     for e in emps:
         add_person(st, e.work_contact_id, 0, dept.get(e.work_contact_id.id) or 'Staff')
-    return sorted([r for r in st['rows'] if everyone or r['on']], key=lambda r: r['name'].lower())
+    rows = []
+    for r in st['rows']:
+        if everyone or r['on']:
+            rows.append(r)
+    return sorted(rows, key=lambda r: r['name'].lower())
 
 
 def day_of(w):
