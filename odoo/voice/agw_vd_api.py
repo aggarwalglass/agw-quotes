@@ -329,7 +329,11 @@ Rules: keep every client name, number, size and amount exactly as spoken. Never 
             flags = []
             there = [x for x in cand if hp and (hp.lower() in byid[x]['place'].lower() or byid[x]['place'].lower() in hp.lower())]
             extra = [w for w in name.lower().split()[1:] if w not in COMMON and w not in hp.lower().split()]
-            full = [x for x in left if not [w for w in extra if w not in allby[x]['name'].lower().split()]]
+            full = []
+            for x in left:
+                nw = allby[x]['name'].lower().split()
+                if not [w for w in extra if w not in nw]:
+                    full.append(x)
             if heard.strip().lower() in ('me', 'myself', 'mujhe', 'mainu', 'i') or (aid == me.id and not cand):
                 pid = me.id if me.id in byid else 0
             elif extra and full:
