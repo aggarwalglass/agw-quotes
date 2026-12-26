@@ -351,8 +351,12 @@ function bxPrice(m){
   const hft = hBlank ? num(P.defaultHeightFt) : toMm(m.h,m.hu)/304.8;
   const ws = [...new Set(S.cells.map(c=>c.w))].sort((a,b)=>a-b), hs = [...(P.heights||[])].sort((a,b)=>a-b);
   const W = ws.find(x=>x>=wft-0.001), H = hs.find(x=>x>=hft-0.001);
-  if(W==null) return {err:`Width is above the price list (up to ${ws[ws.length-1]} ft for ${m.sys}). Price this size by hand.`};
   if(H==null) return {err:`Height is above the price list (up to ${hs[hs.length-1]} ft). Price this size by hand.`};
+  if(W==null && /FIX/i.test(m.sys)){ // Lakshay 26 Dec 2026: a fixed panel wider than the list is priced as equal panels that fit the list
+    const max = ws[ws.length-1], n = Math.ceil(wft/max - 1e-6), pw = wft/n, PW = ws.find(x=>x>=pw-0.001), pc = S.cells.find(x=>x.w===PW && x.h===H);
+    if(pc){ const hText0 = hBlank ? `${ft1(hft)} ft (standard height)` : `${m.h} ${(m.hu||"FT").toLowerCase()}`;
+      return {name:S.desc, rate:pc.p*n, qty:num(m.qty)||1, unit:U_SET, text:`${m.w} ${unit} W x ${hText0} H`, priced:`${n} panels of ${ft1(pw)} ft (W upto ${PW} ft x H upto ${H} ft each)`, special:!!pc.s, panels:n}; } }
+  if(W==null) return {err:`Width is above the price list (up to ${ws[ws.length-1]} ft for ${m.sys}). Price this size by hand.`};
   const c = S.cells.find(x=>x.w===W && x.h===H); if(!c) return {err:"No price for this size."};
   const hText = hBlank ? `${ft1(hft)} ft (standard height)` : `${m.h} ${(m.hu||"FT").toLowerCase()}`;
   return {name:S.desc, rate:c.p, qty:num(m.qty)||1, unit:U_SET, text:`${m.w} ${unit} W x ${hText} H`, priced:`W upto ${W} ft x H upto ${H} ft`, special:!!c.s};
@@ -439,13 +443,21 @@ function divSuggestRft(m){ const c = divCounts(m), wft = toMm(m.w, m.wu)/304.8, 
   const hft = String(m.h ?? "").trim()==="" ? (num(P.defaultHeightFt) || 10) : toMm(m.h, m.hu)/304.8;
   const panels = (SYS_LAYOUTS[String(m.sys||"").toUpperCase()] || ["F"]).length;
   return Math.round((c.h*wft + c.v*panels*hft)*10)/10; }
+async function loadPicture(file, url){
+  // Lakshay 26 Dec 2026: some Android phones would not open the picked photo one way, so try three ways
+  const viaImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("no")); i.src = src; });
+  try{ return await viaImg(url); }catch(e){}
+  if(window.createImageBitmap){ try{ const b = await createImageBitmap(file); return {naturalWidth:b.width, naturalHeight:b.height, bmp:b}; }catch(e){} }
+  try{ const d = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(file); }); return await viaImg(d); }catch(e){}
+  throw new Error(/heic|heif/i.test(file.type + " " + file.name) ? "this phone saved it as HEIC. Take the photo again, or send it to yourself on WhatsApp and pick that copy" : "this file could not be opened as a photo. Try taking the photo again");
+}
 async function shrinkPhoto(file){
   const url = URL.createObjectURL(file);
   try{
-    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("This file isn't a photo")); i.src = url; });
+    const pic = await loadPicture(file, url), img = pic;
     const k = Math.min(1, 1000/Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(img.naturalWidth*k)); c.height = Math.max(1, Math.round(img.naturalHeight*k));
-    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(pic.bmp || img, 0, 0, c.width, c.height);
     let q = 0.72, d = c.toDataURL("image/jpeg", q);
     while(d.length > 120000 && q > 0.3){ q -= 0.1; d = c.toDataURL("image/jpeg", q); }
     if(d.length > 160000){ const c2 = document.createElement("canvas"); c2.width = Math.round(c.width*0.7); c2.height = Math.round(c.height*0.7); c2.getContext("2d").drawImage(c, 0, 0, c2.width, c2.height); d = c2.toDataURL("image/jpeg", 0.6); return {data:d, w:c2.width, h:c2.height}; }
