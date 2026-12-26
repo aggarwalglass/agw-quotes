@@ -24,6 +24,7 @@ DROP = ('staff', 'imprest', 'impest', 'salary', 'sales', 'sale', 'service', 'sev
         'store', 'keeper', 'digital', 'marketing', 'hr', 'eop', 'wholesale', 'recovery', 'helper', 'executive', '(orders)')
 COMMON = ('singh', 'kumar', 'kaur', 'sharma', 'jindal', 'ji', 'sir', 'bhai', 'rani', 'team')
 OWN_WA = '7087022462'
+MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 WEEK = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 
 
@@ -105,9 +106,17 @@ def day_of(w):
     if w in WEEK:
         n = (WEEK.index(w) - today.weekday()) % 7
         return today + datetime.timedelta(days=n or 7), '' if n else 'Today is also %s, so it is set to next %s' % (w.capitalize(), w.capitalize())
+    d = None
     try:
         d = datetime.datetime.strptime(w, '%Y-%m-%d').date()
     except Exception:
+        for i in range(12):
+            if MONTHS[i] in w and 1 <= int(digits(w)[:2] or 0) <= 31:
+                try:
+                    d = datetime.date(today.year, i + 1, int(digits(w)[:2]))
+                except Exception:
+                    return None, ''
+    if not d:
         return None, ''
     if d < today and (today - d).days > 180:
         d = d + datetime.timedelta(days=365 if d.month > 2 or (d.year + 1) % 4 else 366)
@@ -286,9 +295,10 @@ Reply with ONLY one JSON object, no other text: {"fixes": [["wrong word as writt
  "hi": the same instruction in simple Hindi in Devanagari script, again without any day or time word (no "कल", no "सोमवार तक"), at most 110 characters,
  "note_en": extra details that were spoken (client, site, sizes, amounts, reason) in English, or "",
  "note_hi": the same details in Hindi, or "",
- "day": the day by which it must be done; the day word can stand anywhere in the sentence ("शर्मा जी से कल बात करे" = "tomorrow"). Exactly one of: "today" (aaj, ajj, or only a time was said), "tomorrow" (kal, bhalke), "day after tomorrow" (parso), the English weekday name if a weekday was said, never a date (somvar = monday, mangalvar / mangal = tuesday, budhvar / budh = wednesday, veervar / guruvar / brihaspativar = thursday, shukravar / shukkar = friday, shanivar / shanichar = saturday, ravivar / itvar / aitvaar = sunday), "+N" for "in N days" ("+7" for one week), "YYYY-MM-DD" for a spoken calendar date, or null if no day or time was said,
+ "day": the day by which it must be done; the day word can stand anywhere in the sentence ("शर्मा जी से कल बात करे" = "tomorrow"). Exactly one of: "today" (aaj, ajj, or only a time was said), "tomorrow" (kal, bhalke), "day after tomorrow" (parso), the English weekday name if a weekday was said, never a date (somvar = monday, mangalvar / mangal = tuesday, budhvar / budh = wednesday, veervar / guruvar / brihaspativar = thursday, shukravar / shukkar = friday, shanivar / shanichar = saturday, ravivar / itvar / aitvaar = sunday), "+N" for "in N days" ("+7" for one week), "YYYY-MM-DD" for a spoken calendar date ("by 5 January", "30 तारीख तक"), or null if no day or time was said,
  "time": "HH:MM" in 24 hours or null}
-Rules: keep every client name, number, size and amount exactly as spoken. Never invent anything. If a name could be two people, use id null.''' % (
+Rules: a task belongs only to the person who is being told ("X ko bolo", "tell X", "X nu kaho"). When X is told to talk to, remind, call or get something from Y, that is ONE task for X and Y is named inside its text; never make a second task for Y. "राहुल को बोलो अंकुश को याद दिलाए कि कोटेशन जल्दी भेजे" = one task for Rahul: "अंकुश को याद दिलाएं कि कोटेशन जल्दी भेजे". The day and time said belong to that one task.
+Keep who does what exactly as spoken. Keep every client name, number, size and amount exactly as spoken. Never invent anything. If a name could be two people, use id null.''' % (
             clean(me.name), me.id, today.strftime('%B %Y'), roster, ', '.join([r['name'] for r in gone]) or '-', ', '.join(['%s (%s)' % (x[0], x[1]) for x in voc.get('places') or []]), ', '.join(['%s (%s)' % (x[0], x[1]) for x in voc.get('words') or []]), said.replace('<', ' ').replace('>', ' '))
         items, auto, fixes = [], True, []
         try:
@@ -383,9 +393,10 @@ Rules: keep every client name, number, size and amount exactly as spoken. Never 
                 tm = ''
             en, hi = ' '.join(str(it.get('en') or '').split())[:118], ' '.join(str(it.get('hi') or '').split())[:118]
             nen, nhi = str(it.get('note_en') or ''), str(it.get('note_hi') or '')
-            for x in voc.get('places') or []:
+            for x in (voc.get('places') or []) + (voc.get('words') or []) + [v for v in (voc.get('names') or {}).values()]:
                 en, nen = en.replace(x[1], x[0]), nen.replace(x[1], x[0])
-                hi, nhi = hi.replace(x[0], x[1]), nhi.replace(x[0], x[1])
+                if len(x[0]) > 3:
+                    hi, nhi = hi.replace(x[0], x[1]), nhi.replace(x[0], x[1])
             res.append({'pid': pid, 'cand': cand if len(cand) > 1 or not pid else [], 'en': en or hi, 'hi': hi or en, 'note_en': nen[:280],
                         'note_hi': nhi[:280], 'due': dd.isoformat(), 'time': tm, 'flags': flags})
         out = {'ok': True, 'auto': auto, 'fixes': fixes[:8], 'tasks': res}
