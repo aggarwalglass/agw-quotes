@@ -569,54 +569,6 @@ function bxComboHtml(m){
   </div>`).join("")}
   <div class="row" style="margin-top:8px"><button class="btn primary" id="buAdd">Add unit</button></div></div>`;
 }
-function drawCombo(doc, s, x, y, w, h, big){
-  try{
-    const units = (s.units || []).map(u => ({...u, w:u.width, wu:u.widthUnit, h:u.height, hu:u.heightUnit}));
-    const L = comboLayout(units); if(!L.wmm || !L.hmm) return;
-    const padL = big ? 16 : 5, padB = big ? 16 : 5, padT = big ? 6 : 1;
-    const aw = w - padL - (big ? 10 : 1), ah = h - padB - padT;
-    const k = Math.min(aw / L.wmm, ah / L.hmm), fw = L.wmm*k, fh = L.hmm*k;
-    const fx = x + padL + (aw - fw)/2, fy = y + padT + (ah - fh), base = fy + fh;
-    const pc = big ? profileRgb(s.colour) : [55,60,66], txt = big ? PX.ink : [55,60,66];
-    const drawUnit = (e, ux, uyTop) => {
-      const u = e.u, n = num(u.qty) || 1, uw = e.wmm*k, uh = e.hmm*k, pw = uw/n, sys = String(u.system||u.sys||"").toUpperCase();
-      const lines = Array.isArray(u.glass) ? u.glass : [], totH = lines.reduce((a,l) => a + num(l.hft), 0);
-      let gy = uyTop; const bands = lines.length && totH ? lines.map(l => ({l, hh: uh*num(l.hft)/totH})) : [{l:null, hh:uh}];
-      bands.forEach(b => { const t = glassTint(b.l ? b.l.glass : ""); doc.setFillColor(...t.fill); doc.rect(ux, gy, uw, b.hh, "F");
-        if(b.l && /flut|reed/i.test(b.l.glass)){ doc.setDrawColor(...t.line); doc.setLineWidth(0.1); for(let xx = ux+1; xx < ux+uw-0.3; xx += big ? 1.5 : 0.9) doc.line(xx, gy+0.2, xx, gy+b.hh-0.2); }
-        if(b.l && /fabric|mesh/i.test(b.l.glass)){ doc.setDrawColor(...t.line); doc.setLineWidth(0.1); for(let yy = gy+1; yy < gy+b.hh-0.2; yy += big ? 2 : 1) doc.line(ux+0.2, yy, ux+uw-0.2, yy); }
-        b.y = gy; gy += b.hh; });
-      doc.setDrawColor(...pc); doc.setLineWidth(big ? 0.7 : 0.35); bands.slice(0,-1).forEach(b => doc.line(ux, b.y+b.hh, ux+uw, b.y+b.hh));
-      for(let i=1;i<n;i++) doc.line(ux+pw*i, uyTop, ux+pw*i, uyTop+uh);
-      drawDividers(doc, u, ux, uyTop, uw, uh, Array.from({length:n}, () => "F"), big ? 0.6 : 0.3);
-      doc.setLineWidth(big ? 1.2 : 0.6); doc.rect(ux, uyTop, uw, uh, "S");
-      if(/SWING/.test(sys)){ doc.setDrawColor(...(big ? PX.mute : [110,110,110])); doc.setLineDashPattern([big ? 1.2 : 0.7, big ? 0.9 : 0.5], 0); doc.setLineWidth(0.25);
-        for(let i=0;i<n;i++){ const left = n === 2 ? i === 0 : true, ax = ux + pw*i, bx = ax + pw; if(left){ doc.line(bx, uyTop, ax, uyTop+uh/2); doc.line(ax, uyTop+uh/2, bx, uyTop+uh); } else { doc.line(ax, uyTop, bx, uyTop+uh/2); doc.line(bx, uyTop+uh/2, ax, uyTop+uh); } }
-        doc.setLineDashPattern([], 0); }
-      doc.setFont("helvetica","bold"); doc.setFontSize(big ? 6.4 : 4.6); doc.setTextColor(...txt);
-      const lab = /SWING/.test(sys) ? (n > 1 ? `${n} SWING DOORS` : "SWING DOOR") : /SLID|SYNCHRO|\+/.test(sys) ? "SLIDING" : "FIXED";
-      if(uh > (big ? 6 : 3.5)) doc.text(lab, ux + uw/2, uyTop + Math.min(uh/2, big ? 7 : 4) + 1, {align:"center"});
-      if(big){ bands.forEach(b => { if(!b.l || b.hh < 6) return; const t = glassTint(b.l.glass); doc.setFont("helvetica","normal"); doc.setFontSize(5.4); doc.setTextColor(...t.text);
-        doc.text(doc.splitTextToSize(String(b.l.desc || b.l.glass).toUpperCase(), Math.max(14, uw-4)).slice(0,2), ux + uw/2, b.y + b.hh/2 + (b === bands[0] && uh > 20 ? 4 : 1), {align:"center"}); }); }
-      if(big){ doc.setFont("helvetica","normal"); doc.setFontSize(5.6); doc.setTextColor(...PX.mute); const ut = String(u.wu||"inch").toLowerCase();
-        doc.text(`${n > 1 ? n + " x " : ""}${u.w} ${ut}`, ux + uw/2, uyTop + uh - 1.5, {align:"center"}); }
-    };
-    let cx = fx;
-    L.cols.forEach(c => { const cw = c.wmm*k; let top = base - c.bottom.hmm*k;
-      drawUnit(c.bottom, cx + (cw - c.bottom.wmm*k)/2, top);
-      c.tops.forEach(t => { top -= t.hmm*k; drawUnit(t, cx + (cw - t.wmm*k)/2, top); });
-      cx += cw; });
-    // overall dimensions
-    if(s._nodim) return;
-    const unit = String((units[0]||{}).wu || "inch").toLowerCase(), f = {mm:1, cm:10, inch:25.4, ft:304.8}[unit] || 25.4, fmt = mm => String(Math.round(mm/f*100)/100);
-    doc.setDrawColor(...txt); doc.setLineWidth(0.18); const by = base + (big ? 8 : 3.2);
-    doc.line(fx, by, fx+fw, by); doc.line(fx, by-1, fx, by+1); doc.line(fx+fw, by-1, fx+fw, by+1);
-    doc.setFont("helvetica", big ? "bold" : "normal"); doc.setFontSize(big ? 8 : 5.6); doc.setTextColor(...txt);
-    doc.text(`${fmt(L.wmm)} ${unit}${big ? `  (${nIN(L.wmm)} mm)` : ""}`, fx + fw/2, by + (big ? 4 : 2.6), {align:"center"});
-    const lx = fx - (big ? 8 : 2.4); doc.line(lx, base, lx, base - fh); doc.line(lx-1, base, lx+1, base); doc.line(lx-1, base-fh, lx+1, base-fh);
-    const ht = `${fmt(L.hmm)} ${unit}${big ? `  (${nIN(L.hmm)} mm)` : ""}`; doc.text(ht, lx - 1.2, base - fh/2 + doc.getTextWidth(ht)/2, {angle:90});
-  }catch(e){ /* drawing problems never stop the PDF */ }
-}
 function bxRefreshOut(){ const r = bxCalc(state.bx), out = $("#bxOut"), add = $("#bxAdd"); if(out) out.innerHTML = state.bx.mode === "combo" ? bxComboOutHtml(state.bx, r) : bxOutHtml(state.bx, r); if(add) add.disabled = !!r.err; }
 function bxGlassHtml(m){ const parts = m.parts||[], hu = (m.hu||"FT").toLowerCase();
   const opts = sel => state.glass.map(g=>`<option value="${esc(g.name)}" ${sel===g.name?"selected":""}>${esc(g.name)}</option>`).join("");
@@ -1906,13 +1858,15 @@ function bind(){
     const copy = JSON.parse(JSON.stringify(q.items.slice(i, j))); copy[0].name = ""; q.items.push(...copy); state.dirty=true; render();
     const n = $(`#sec-name-${q.items.length - copy.length}`); n && n.focus(); }));
   const sOf = i => q.items[+i].slim || q.items[+i].blandox;
-  document.querySelectorAll("[data-dm]").forEach(el => el.addEventListener("change", () => { const s = sOf(el.dataset.dm); s.draw = el.value; if(el.value==="photo" && !s.photo){ state.drawMsg = {i:+el.dataset.dm, t:"Add the sketch photo with the button."}; } mark(); render(); }));
+  document.querySelectorAll("[data-dm]").forEach(el => el.addEventListener("change", () => { const s = sOf(el.dataset.dm); s.draw = el.value; mark(); render(); }));
+  document.querySelectorAll("[data-upn]").forEach(el => el.addEventListener("change", () => { const [i,ui,j] = el.dataset.upn.split(":").map(Number); const u = sOf(i).units[ui]; u.panels = [...unitPanels(u)]; u.panels[j] = el.value; mark(); rerenderKeep(el.id); }));
+  document.querySelectorAll("[data-upx]").forEach(b => b.addEventListener("click", () => { const [i,ui] = b.dataset.upx.split(":").map(Number); delete sOf(i).units[ui].panels; mark(); render(); }));
   document.querySelectorAll("[data-pn]").forEach(el => el.addEventListener("change", () => { const [i,j] = el.dataset.pn.split(":"); const s = sOf(i); s.panels = [...panelsOf(s)]; s.panels[+j] = el.value; mark(); rerenderKeep(el.id); }));
   document.querySelectorAll("[data-pa]").forEach(b => b.addEventListener("click", () => { const s = sOf(b.dataset.pa); s.panels = [...panelsOf(s), "F"]; mark(); render(); }));
   document.querySelectorAll("[data-pr]").forEach(b => b.addEventListener("click", () => { const s = sOf(b.dataset.pr); s.panels = panelsOf(s).slice(0,-1); mark(); render(); }));
   document.querySelectorAll("[data-px]").forEach(b => b.addEventListener("click", () => { const s = sOf(b.dataset.px); delete s.panels; mark(); render(); }));
   document.querySelectorAll("[data-dph]").forEach(el => el.addEventListener("change", async () => { const i = +el.dataset.dph, f = el.files && el.files[0]; if(!f) return;
-    try{ const s = sOf(i); s.photo = await shrinkPhoto(f); s.draw = "photo"; state.drawMsg = null; }catch(err){ state.drawMsg = {i, t:"Couldn't add that photo: " + (err.message||err)}; } mark(); render(); }));
+    try{ const s = sOf(i); s.photo = await shrinkPhoto(f); state.drawMsg = null; }catch(err){ state.drawMsg = {i, t:"Couldn't add that photo: " + (err.message||err)}; } mark(); render(); }));
   on("addItem","click", () => { q.items.push(blankItem()); state.dirty=true; render(); const n=$(`#it-name-${q.items.length-1}`); n && n.focus(); });
   on("addBx","click", () => { const dc = state.colours.find(c=>/brush gold/i.test(c.name)) || state.colours[0]; state.bx = {range:(RANGES.find(R => state.priceDocs[R.id]) || RANGES[0]).id, sys:"", w:"", wu:"INCH", h:"", hu:"INCH", qty:1, colour: dc ? dc.name : "", parts:[], div:true}; render(); const s=$("#bx-sys"); s && s.focus(); });
   on("bxClose","click", () => { state.bx = null; render(); });
@@ -2158,53 +2112,6 @@ async function saveQuote(){
 }
 
 /* ---------- PDF ---------- */
-function drawSystem(doc, it, x, y, w, h){
-  if((it.slim||{}).combo) return drawCombo(doc, it._nodim ? {...it.slim, _nodim:true} : it.slim, x, y, w, h, false);
-  try{
-    const s = it.slim || it.blandox || {}; const sys = String(s.system||"").toUpperCase();
-    const P = state.prices || {};
-    const hBlank = String(s.height ?? "").trim()==="";
-    const wft = toMm(s.width, s.widthUnit||"FT")/304.8 || 8;
-    const hft = hBlank ? (num(s.defH)||num(P.defaultHeightFt)||10) : (toMm(s.height, s.heightUnit||"FT")/304.8 || 8);
-    const layouts = {"SYNCHRO":["F","S<","S>","F"], "2+1":["F","S<","S<"], "3+1":["F","S<","S<","S<"], "ONE FIX AND SLIDE":["F","S<"], "SINGLE SLIDE":["S<"], "4+1":["F","S<","S<","S<","S<"], "5+1":["F","S<","S<","S<","S<","S<"], "2+4 SYNCHRO":["F","S<","S<","S>","S>","F"], "2+6 SYNCHRO":["F","S<","S<","S<","S>","S>","S>","F"], "SWING DOOR":["W"], "FIX PARTITION WITHOUT TRACK":["F"], "FIX PARTITION WITH TRACK":["F"]};
-    const panels = (Array.isArray(s.panels) && s.panels.length) ? s.panels : (layouts[sys] || ["F"]);
-    const hasTrack = sys==="FIX PARTITION WITH TRACK" || panels.some(p => p[0]==="S");
-    const padL = 5, padB = 5, padT = hasTrack ? 2 : 0.5;
-    const aw = w - padL, ah = h - padB - padT;
-    let fw = aw, fh = aw*hft/wft; if(fh > ah){ fh = ah; fw = ah*wft/hft; }
-    const fx = x + padL + (aw-fw)/2, fy = y + padT;
-    const pw = fw / panels.length;
-    const lines = Array.isArray(s.glass) ? s.glass : [];
-    const tint = n => /tint/i.test(n) ? [200,204,209] : /fabric/i.test(n) ? [238,230,215] : /flut|reed/i.test(n) ? [221,231,238] : [229,240,247];
-    const bands = lines.length ? lines.map(l => ({name:String(l.glass||""), hh: fh * Math.max(0, num(l.hft))/hft})) : [{name:"", hh:fh}];
-    let gy = fy;
-    bands.forEach(b => {
-      doc.setFillColor(...(b.name ? tint(b.name) : [241,244,246])); doc.rect(fx, gy, fw, b.hh, "F");
-      if(/flut|reed/i.test(b.name)){ doc.setDrawColor(176,192,204); doc.setLineWidth(0.08); for(let xx = fx+0.7; xx < fx+fw-0.2; xx += 0.8) doc.line(xx, gy+0.2, xx, gy+b.hh-0.2); }
-      if(/fabric/i.test(b.name)){ doc.setDrawColor(214,202,182); doc.setLineWidth(0.08); for(let yy = gy+0.8; yy < gy+b.hh-0.2; yy += 0.8) doc.line(fx+0.2, yy, fx+fw-0.2, yy); }
-      gy += b.hh;
-    });
-    doc.setDrawColor(55,60,66); doc.setLineWidth(0.35);
-    let dy = fy; bands.slice(0,-1).forEach(b => { dy += b.hh; doc.line(fx, dy, fx+fw, dy); });
-    doc.setLineWidth(0.7); doc.rect(fx, fy, fw, fh, "S");
-    doc.setLineWidth(0.5); for(let i=1;i<panels.length;i++) doc.line(fx+pw*i, fy, fx+pw*i, fy+fh);
-    drawDividers(doc, s, fx, fy, fw, fh, panels, 0.3);
-    if(hasTrack){ doc.setFillColor(55,60,66); doc.rect(fx-0.6, fy-1.6, fw+1.2, 1.2, "F"); }
-    doc.setTextColor(55,60,66); doc.setFont("helvetica","bold"); doc.setFontSize(5.5);
-    panels.forEach((p,i) => { const cx = fx + pw*i + pw/2, cy = fy + fh*0.5;
-      if(p==="F"){ doc.text("FIX", cx, cy+0.8, {align:"center"}); }
-      else if(p[0]==="W"){ const xa = p==="WR" ? fx+pw*i : fx+pw*(i+1), xb = p==="WR" ? fx+pw*(i+1) : fx+pw*i; doc.setLineDashPattern([0.8,0.6],0); doc.setLineWidth(0.25); doc.line(xa, fy, xb, fy+fh/2); doc.line(xb, fy+fh/2, xa, fy+fh); doc.setLineDashPattern([],0); }
-      else { const dir = p.endsWith(">") ? 1 : -1, len = Math.max(2.5, Math.min(pw*0.55, 7)); doc.setLineWidth(0.35); const a = cx - dir*len/2, tip = cx + dir*len/2; doc.line(a, cy, tip, cy); doc.line(tip, cy, tip - dir*1.3, cy-0.9); doc.line(tip, cy, tip - dir*1.3, cy+0.9); }
-    });
-    doc.setFont("helvetica","normal"); doc.setFontSize(5.8); doc.setTextColor(95);
-    const wTxt = `W ${s.width} ${String(s.widthUnit||"FT").toLowerCase()}`;
-    const hTxt = hBlank ? `H ${ft1(hft)} ft` : `H ${s.height} ${String(s.heightUnit||"FT").toLowerCase()}`;
-    if(!it._nodim){ doc.text(wTxt, fx+fw/2, fy+fh+3.6, {align:"center"});
-    doc.text(hTxt, fx-1.6, fy+fh/2 + doc.getTextWidth(hTxt)/2, {angle:90}); }
-    doc.setTextColor(30); doc.setDrawColor(200,204,208); doc.setLineWidth(0.2);
-  }catch(e){ /* a drawing problem must never stop the PDF */ }
-}
-
 /* ---------- payment details box (bank + UPI QR), printed at the end of the quotation ---------- */
 function upiPayload(f){ const pa = String(f.upiId||"").trim(); if(!pa) return ""; return `upi://pay?pa=${pa}&pn=${encodeURIComponent(f.accName || f.name || "")}&cu=INR`; }
 function drawQr(doc, text, x, y, size){ try{ if(!window.qrcode || !text) return false; const q = qrcode(0, "M"); q.addData(text); q.make(); const n = q.getModuleCount(), cell = size/(n+2);
@@ -2268,38 +2175,43 @@ function totalLines(q, c, intra){
   return L;
 }
 const PX = { cream:[251,249,244], gold:[155,120,76], ink:[42,41,38], mute:[128,122,112], rule:[218,204,180], soft:[249,246,240] };
-/* Lakshay 26 Dec 2026: drawings can be corrected per item (panel by panel), replaced by the sketch photo, or left out */
+/* Lakshay 26 Dec 2026: drawings can be corrected per item (panel by panel) or left out; the site sketch photo is only a reference for the team */
 const PANEL_TYPES = [["F","Fixed"],["S<","Sliding ←"],["S>","Sliding →"],["W","Door, hinge left"],["WR","Door, hinge right"]];
-const drawModeOf = (it, q) => { if(q && q.drawings === false) return "none"; const s = (it && (it.slim||it.blandox)) || {}; return s.draw === "none" ? "none" : s.draw === "photo" && s.photo && s.photo.data ? "photo" : "auto"; };
+const drawModeOf = (it, q) => { if(q && q.drawings === false) return "none"; const s = (it && (it.slim||it.blandox)) || {}; return s.draw === "none" ? "none" : "auto"; }; // Lakshay 26 Dec 2026: the site sketch photo is never printed
 function panelsOf(s){ if(Array.isArray(s.panels) && s.panels.length) return s.panels; return SYS_LAYOUTS[String(s.system||"").toUpperCase()] || ["F"]; }
-function panelSvg(s){
-  const P = panelsOf(s), wmm = toMm(s.width, s.widthUnit||"FT") || 2400, hmm = String(s.height??"").trim()==="" ? (num(s.defH)||10)*304.8 : (toMm(s.height, s.heightUnit||"FT") || 2400);
-  const W = 260, H = Math.max(80, Math.min(200, W*hmm/wmm)), pw = W/P.length, c = divCounts(s);
-  let g = `<rect x="1" y="1" width="${W}" height="${H}" fill="#eaf2f7" stroke="#2b2f33" stroke-width="2.5"/>`;
-  for(let k=1;k<=c.h;k++) g += `<line x1="1" x2="${W+1}" y1="${1+H*k/(c.h+1)}" y2="${1+H*k/(c.h+1)}" stroke="#a8854f" stroke-width="1.2"/>`;
-  P.forEach((p,i) => { const x0 = 1+pw*i, x1 = x0+pw, cx = x0+pw/2, cy = 1+H/2;
-    if(i) g += `<line x1="${x0}" x2="${x0}" y1="1" y2="${H+1}" stroke="#2b2f33" stroke-width="2"/>`;
-    for(let k=1;k<=c.v;k++) g += `<line x1="${x0+pw*k/(c.v+1)}" x2="${x0+pw*k/(c.v+1)}" y1="1" y2="${H+1}" stroke="#a8854f" stroke-width="1.2"/>`;
-    if(p==="F") g += `<text x="${cx}" y="${cy+4}" font-size="11" text-anchor="middle" fill="#2b2f33">FIX</text>`;
-    else if(p[0]==="W"){ const a = p==="WR" ? x0 : x1, b = p==="WR" ? x1 : x0; g += `<polyline points="${a},1 ${b},${cy} ${a},${H+1}" fill="none" stroke="#6d6a64" stroke-dasharray="4 3"/><text x="${cx}" y="${H-6}" font-size="9" text-anchor="middle" fill="#2b2f33">DOOR</text>`; }
-    else { const d = p.endsWith(">") ? 1 : -1, l = Math.min(pw*0.3, 22); g += `<line x1="${cx-d*l}" x2="${cx+d*l}" y1="${cy}" y2="${cy}" stroke="#2b2f33" stroke-width="2"/><polyline points="${cx+d*l-d*7},${cy-5} ${cx+d*l},${cy} ${cx+d*l-d*7},${cy+5}" fill="none" stroke="#2b2f33" stroke-width="2"/>`; } });
-  return `<svg viewBox="0 0 ${W+2} ${H+2}" width="100%" style="max-width:300px;display:block" role="img" aria-label="Drawing preview">${g}</svg>`;
-}
 function drawEditHtml(it, i){
-  const s = it.slim || it.blandox || {}, mode = s.draw || "auto", combo = !!s.combo, P = panelsOf(s);
+  const s = it.slim || it.blandox || {}, mode = s.draw === "none" ? "none" : "auto", combo = !!s.combo;
+  const sel = (id, data, v, n) => `<select id="${id}" ${data} aria-label="Panel ${n}" style="width:auto">${PANEL_TYPES.map(([val,t]) => `<option value="${val}" ${v===val?"selected":""}>${n}. ${t}</option>`).join("")}</select>`;
+  const single = () => { const P = panelsOf(s); return `<div class="note" style="margin-top:8px">Correct the drawing panel by panel, left to right:</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px">${P.map((p,j) => sel(`pn-${i}-${j}`, `data-pn="${i}:${j}"`, p, j+1)).join("")}
+        <button class="btn" data-pa="${i}">+ Panel</button>${P.length>1 ? `<button class="btn ghost" data-pr="${i}">− Last panel</button>` : ""}${Array.isArray(s.panels) && s.panels.length ? `<button class="btn ghost" data-px="${i}">Reset</button>` : ""}</div>`; };
+  const units = () => `<div class="note" style="margin-top:8px">Correct each unit's panels, left to right (price stays the same):</div>
+      ${(s.units||[]).map((u,ui) => { const P = unitPanels(u); return `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center"><b style="min-width:90px">${esc(u.label || "Unit " + (ui+1))}${ui && u.place==="above" ? " (on top)" : ""}</b>
+        ${P.map((p,j) => sel(`upn-${i}-${ui}-${j}`, `data-upn="${i}:${ui}:${j}"`, p, j+1)).join("")}${Array.isArray(u.panels) && u.panels.length ? `<button class="btn ghost" data-upx="${i}:${ui}">Reset</button>` : ""}</div>`; }).join("")}`;
   return `<div class="bxg" style="grid-column:1/-1;margin-top:4px"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:end">
       <label class="f" style="min-width:200px">Drawing in the quote<select id="dm-${i}" data-dm="${i}">
-        <option value="auto" ${mode==="auto"?"selected":""}>App drawing</option>
-        <option value="photo" ${mode==="photo"?"selected":""}>My sketch photo instead</option>
+        <option value="auto" ${mode==="auto"?"selected":""}>Show drawing</option>
         <option value="none" ${mode==="none"?"selected":""}>No drawing for this item</option></select></label>
-      <label class="btn" for="dph-${i}" style="cursor:pointer">${s.photo ? "Change sketch photo" : "Add sketch photo"}</label>
+      <label class="btn ghost" for="dph-${i}" style="cursor:pointer">${s.photo ? "Change site sketch" : "Add site sketch"}</label>
       <input id="dph-${i}" data-dph="${i}" type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0">
       ${state.drawMsg && state.drawMsg.i===i ? `<span class="note">${esc(state.drawMsg.t)}</span>` : ""}</div>
-    ${mode==="auto" && !combo ? `<div class="note" style="margin-top:8px">Correct the drawing panel by panel, left to right:</div>
-      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px">${P.map((p,j) => `<select id="pn-${i}-${j}" data-pn="${i}:${j}" aria-label="Panel ${j+1}" style="width:auto">${PANEL_TYPES.map(([v,t]) => `<option value="${v}" ${p===v?"selected":""}>${j+1}. ${t}</option>`).join("")}</select>`).join("")}
-        <button class="btn" data-pa="${i}">+ Panel</button>${P.length>1 ? `<button class="btn ghost" data-pr="${i}">− Last panel</button>` : ""}${Array.isArray(s.panels) && s.panels.length ? `<button class="btn ghost" data-px="${i}">Reset</button>` : ""}</div>
-      <div style="margin-top:8px">${panelSvg(s)}</div>` : mode==="photo" && s.photo ? `<img src="${s.photo.data}" alt="Sketch photo" style="margin-top:8px;max-height:140px;max-width:100%;border-radius:6px;border:1px solid var(--line)">` : mode==="auto" && combo ? `<div class="note" style="margin-top:6px">Combination drawing follows its units. If it does not look right, pick "My sketch photo instead".</div>` : ""}
+    ${mode==="auto" ? (combo ? units() : single()) + `<div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-start;margin-top:8px"><div style="flex:1 1 240px;min-width:0">${layoutSvg(it)}</div>
+      ${s.photo && s.photo.data ? `<div style="flex:0 1 150px"><img src="${s.photo.data}" alt="Site sketch" style="max-height:150px;max-width:100%;border-radius:6px;border:1px solid var(--line)"><div class="note">Site sketch, for you to copy. Not printed.</div></div>` : ""}</div>` : ""}
   </div>`;
+}
+function layoutSvg(it){
+  const L = slimLayout(it); if(!L) return "";
+  const W = 300, k = Math.min(W / L.W, 200 / L.H), H = L.H*k, pc = profileRgb(L.colour).join(","), c2 = v => Math.round(v*k*10)/10;
+  let g = "";
+  L.cells.forEach(c => { const x = c2(c.x)+2, y = c2(c.y)+6, w = c2(c.w), h = c2(c.h), mx = x + w/2, cy = y + h/2;
+    g += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#e6f0f6" stroke="rgb(${pc})" stroke-width="2"/>`;
+    for(let j=1;j<=c.div.v;j++) g += `<line x1="${x+w*j/(c.div.v+1)}" x2="${x+w*j/(c.div.v+1)}" y1="${y}" y2="${y+h}" stroke="rgb(${pc})" stroke-width="1"/>`;
+    for(let j=1;j<=c.div.h;j++) g += `<line y1="${y+h*j/(c.div.h+1)}" y2="${y+h*j/(c.div.h+1)}" x1="${x}" x2="${x+w}" stroke="rgb(${pc})" stroke-width="1"/>`;
+    if(c.track) g += `<rect x="${x}" y="${y-4}" width="${w}" height="2.5" fill="rgb(${pc})"/>`;
+    if(c.kind==="F") g += `<text x="${mx}" y="${cy+4}" font-size="10" text-anchor="middle" fill="#2b2f33">FIX</text>`;
+    else if(c.kind[0]==="W"){ const hg = c.kind==="WR" ? x+w : x, lk = c.kind==="WR" ? x : x+w; g += `<polyline points="${lk},${y} ${hg},${cy} ${lk},${y+h}" fill="none" stroke="#6d6a64" stroke-dasharray="4 3"/><line x1="${lk + (c.kind==="WR"?4:-4)}" x2="${lk + (c.kind==="WR"?4:-4)}" y1="${cy-8}" y2="${cy+8}" stroke="#2b2f33" stroke-width="2.5" stroke-linecap="round"/>`; }
+    else { const d = c.kind.endsWith(">") ? 1 : -1, l = Math.min(w*0.3, 20); g += `<line x1="${mx-d*l}" x2="${mx+d*l}" y1="${cy}" y2="${cy}" stroke="#2b2f33" stroke-width="2"/><polyline points="${mx+d*l-d*7},${cy-5} ${mx+d*l},${cy} ${mx+d*l-d*7},${cy+5}" fill="none" stroke="#2b2f33" stroke-width="2"/>`; } });
+  return `<svg viewBox="0 0 ${W+4} ${H+10}" width="100%" style="max-width:340px;display:block" role="img" aria-label="Drawing preview">${g}</svg>`;
 }
 const SYS_LAYOUTS = {"SYNCHRO":["F","S<","S>","F"], "2+1":["F","S<","S<"], "3+1":["F","S<","S<","S<"], "ONE FIX AND SLIDE":["F","S<"], "SINGLE SLIDE":["S<"], "4+1":["F","S<","S<","S<","S<"], "5+1":["F","S<","S<","S<","S<","S<"], "2+4 SYNCHRO":["F","S<","S<","S>","S>","F"], "2+6 SYNCHRO":["F","S<","S<","S<","S>","S>","S>","F"], "SWING DOOR":["W"], "FIX PARTITION WITHOUT TRACK":["F"], "FIX PARTITION WITH TRACK":["F"]};
 const isSlimIt = it => !!(it && (it.slim||it.blandox));
@@ -2376,14 +2288,11 @@ function pxCard(doc, x, no, y0, gOn){
   doc.setFillColor(...PX.gold); doc.circle(M+9, y0+9, 4.2, "F");
   doc.setFont("helvetica","bold"); doc.setFontSize(7.5); doc.setTextColor(255); doc.text(pad2(no), M+9, y0+10.3, {align:"center"});
   const colour = s.colour || "";
-  doc.setFillColor(...PX.ink); doc.rect(M+14, y0+16, 70, 5.5, "F");
-  doc.setFontSize(6.5); doc.setTextColor(255); doc.text(`${slim(s.system||"")} - ${colour}`.slice(0,48), M+49, y0+19.8, {align:"center"});
-  { const dm = x.drawMode || "auto";
-    if(dm === "photo") pdfPhoto(doc, (it.slim||it.blandox).photo, M+12, y0+25, 74, 80);
-    else if(dm === "auto") drawSystem(doc, x.hideSizes ? {...it, _nodim:true} : it, M+12, y0+25, 74, 80);
-    else { doc.setFillColor(246,241,232); doc.roundedRect(M+14, y0+27, 70, 74, 2, 2, "F"); doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(...PX.gold);
-      doc.text(doc.splitTextToSize(slim(s.system||"Slim system"), 60), M+49, y0+60, {align:"center"}); doc.setFont("helvetica","normal"); doc.setFontSize(7); doc.setTextColor(...PX.mute); doc.text(colour || "", M+49, y0+72, {align:"center"}); } }
-  const tx = M+96, tw = cw-104; let y = y0+15;
+  const noDraw = (x.drawMode || "auto") === "none";
+  if(!noDraw){ doc.setFillColor(...PX.ink); doc.rect(M+14, y0+16, 70, 5.5, "F");
+    doc.setFontSize(6.5); doc.setTextColor(255); doc.text(`${slim(s.system||"")} - ${colour}`.slice(0,48), M+49, y0+19.8, {align:"center"});
+    drawSystem(doc, x.hideSizes ? {...it, _nodim:true} : it, M+12, y0+25, 74, 80); }
+  const tx = noDraw ? M+18 : M+96, tw = noDraw ? cw-30 : cw-104; let y = y0+15;
   doc.setFont("helvetica","bold"); doc.setTextColor(...PX.ink); let tfs = 13.5; doc.setFontSize(tfs);
   let tl = doc.splitTextToSize(it.name||"", tw); if(tl.length>2){ tfs = 11.5; doc.setFontSize(tfs); tl = doc.splitTextToSize(it.name||"", tw).slice(0,3); }
   doc.text(tl, tx, y); y += (tl.length-1)*tfs*0.42 + 4;
@@ -2411,7 +2320,7 @@ function pxCard(doc, x, no, y0, gOn){
   field("PROFILE", colour);
   const gl = Array.isArray(s.glass) && s.glass.length ? s.glass.map((l,i) => `${s.glass.length>1 ? (i+1)+". " : ""}${l.glass}${l.desc ? " - "+l.desc : ""}`) : ["Glass not included"];
   field("GLASS", gl);
-  { const dc = divCounts(s); if(dc.v || dc.h) field("LAYOUT", [dc.v ? `${dc.v} vertical divider${dc.v>1?"s":""} per panel` : "", dc.h ? `${dc.h} horizontal` : ""].filter(Boolean).join(", ") + (s.photo && s.photo.data ? " (photo on drawing sheet)" : "")); else if(s.photo && s.photo.data) field("LAYOUT", "As per photo on drawing sheet"); }
+  { const dc = divCounts(s); if(dc.v || dc.h) field("LAYOUT", [dc.v ? `${dc.v} vertical divider${dc.v>1?"s":""} per panel` : "", dc.h ? `${dc.h} horizontal` : ""].filter(Boolean).join(", ")); }
   if(Array.isArray(s.addons) && s.addons.length) field("ADD-ONS", s.addons.map(l => isRftUnit(l.unit) ? `${l.label} ${qtyTxt(l.qty)} rft` : `${l.qty > 1 ? l.qty + " x " : ""}${l.label}`).join(", "));
   if(s.room) field("ROOM / AREA", s.room);
   }
@@ -2423,62 +2332,121 @@ function pxCard(doc, x, no, y0, gOn){
   doc.setFont("helvetica","bold"); doc.setFontSize(14); doc.setTextColor(...PX.ink); doc.text(`Rs ${inr(shown,0)}`, tx, py+13);
 }
 
-function drawElevation(doc, it, x, y, w, h){
-  if((it.slim||{}).combo) return drawCombo(doc, it.slim, x, y, w, h, true);
-  try{
-    const d = slimDims(it), s = d.s, sys = String(s.system||"").toUpperCase();
-    const panels = panelsOf(s), hasTrack = sys==="FIX PARTITION WITH TRACK" || panels.some(p => p[0]==="S");
-    const bandsN = Array.isArray(s.glass) ? s.glass.length : 0;
-    const padL = bandsN>1 ? 24 : 14, padR = 20, padT = panels.length>1 ? 13 : 7, padB = 18;
-    const aw = w-padL-padR, ah = h-padT-padB;
-    let fw = aw, fh = aw*d.hmm/d.wmm; if(fh > ah){ fh = ah; fw = ah*d.wmm/d.hmm; }
-    const fx = x + padL + (aw-fw)/2, fy = y + padT, pc = profileRgb(s.colour), pw = fw/panels.length;
-    const hTot = d.hmm/304.8;
-    const bands = bandsN ? s.glass.map(l => ({name:String(l.glass||""), label:String(l.desc||l.glass||""), hh: fh*Math.max(0,num(l.hft))/hTot})) : [{name:"", label:"", hh:fh}];
-    const sum = bands.reduce((a,b)=>a+b.hh,0) || 1; bands.forEach(b => b.hh = b.hh*fh/sum);
-    let gy = fy;
-    bands.forEach(b => { const t = glassTint(b.name); b.y = gy; b.t = t;
-      doc.setFillColor(...t.fill); doc.rect(fx, gy, fw, b.hh, "F");
-      doc.setDrawColor(...t.line); doc.setLineWidth(0.12);
-      if(/flut|reed/i.test(b.name)) for(let xx = fx+1.2; xx < fx+fw-0.3; xx += 1.5) doc.line(xx, gy+0.3, xx, gy+b.hh-0.3);
-      if(/fabric|mesh/i.test(b.name)){ doc.setLineDashPattern([0.6,0.6],0); for(let yy = gy+2; yy < gy+b.hh-0.3; yy += 2.2) doc.line(fx+0.3, yy, fx+fw-0.3, yy); for(let xx = fx+2; xx < fx+fw-0.3; xx += 2.2) doc.line(xx, gy+0.3, xx, gy+b.hh-0.3); doc.setLineDashPattern([],0); }
-      gy += b.hh; });
-    doc.setDrawColor(...pc); doc.setLineWidth(0.7); bands.slice(0,-1).forEach(b => doc.line(fx, b.y+b.hh, fx+fw, b.y+b.hh));
-    doc.setLineWidth(0.9); for(let i=1;i<panels.length;i++) doc.line(fx+pw*i, fy, fx+pw*i, fy+fh);
-    drawDividers(doc, s, fx, fy, fw, fh, panels, 0.6);
-    doc.setLineWidth(1.4); doc.rect(fx, fy, fw, fh, "S");
-    if(hasTrack){ doc.setFillColor(...pc); doc.rect(fx-1, fy-2.6, fw+2, 1.7, "F"); }
-    // band labels
-    doc.setFont("helvetica","bold"); doc.setFontSize(6.6);
-    bands.forEach(b => { if(!b.label || b.hh < 5) return; doc.setTextColor(...b.t.text);
-      const ls = doc.splitTextToSize(b.label.toUpperCase(), Math.max(20, fw-8)).slice(0,2); doc.text(ls, fx+fw/2, b.y + b.hh/2 + 1 - (ls.length-1)*1.4, {align:"center"}); });
-    // panel labels
-    doc.setTextColor(...PX.ink); doc.setFontSize(6.4);
-    const ly = fy + Math.min(7, fh*0.12);
-    panels.forEach((p,i) => { const cx = fx + pw*i + pw/2;
-      if(p==="F") doc.text("FIXED", cx, ly, {align:"center"});
-      else if(p[0]==="W"){ const xa = p==="WR" ? fx+pw*i : fx+pw*(i+1), xb = p==="WR" ? fx+pw*(i+1) : fx+pw*i; doc.text("SWING DOOR", cx, ly, {align:"center"}); doc.setDrawColor(...PX.mute); doc.setLineDashPattern([1.2,0.9],0); doc.setLineWidth(0.25); doc.line(xa, fy, xb, fy+fh/2); doc.line(xb, fy+fh/2, xa, fy+fh); doc.setLineDashPattern([],0); }
-      else { doc.text("SLIDING", cx, ly, {align:"center"}); const dir = p.endsWith(">") ? 1 : -1, len = Math.max(4, Math.min(pw*0.45, 14)), ay = ly+3.2; doc.setDrawColor(...PX.ink); doc.setLineWidth(0.35); const a = cx - dir*len/2, tip = cx + dir*len/2; doc.line(a, ay, tip, ay); doc.line(tip, ay, tip-dir*1.8, ay-1.1); doc.line(tip, ay, tip-dir*1.8, ay+1.1); }
-    });
-    // dimensions
-    const tick = (px,py) => doc.line(px-1.1, py+1.1, px+1.1, py-1.1);
-    doc.setDrawColor(...PX.mute); doc.setLineWidth(0.18);
-    const by = fy+fh+8; doc.setLineDashPattern([0.6,0.6],0); doc.line(fx, fy+fh+1, fx, by+1.5); doc.line(fx+fw, fy+fh+1, fx+fw, by+1.5); doc.setLineDashPattern([],0);
-    doc.setDrawColor(...PX.ink); doc.line(fx, by, fx+fw, by); tick(fx,by); tick(fx+fw,by);
-    doc.setFont("helvetica","bold"); doc.setFontSize(8); doc.setTextColor(...PX.ink); doc.text(`${nIN(d.wmm)} mm`, fx+fw/2, by-1.3, {align:"center"});
-    doc.setFont("helvetica","normal"); doc.setFontSize(6.4); doc.setTextColor(...PX.mute); doc.text(ftIn(d.wmm), fx+fw/2, by+4, {align:"center"});
-    const rx = fx+fw+9; doc.setDrawColor(...PX.mute); doc.setLineDashPattern([0.6,0.6],0); doc.line(fx+fw+1, fy, rx+1.5, fy); doc.line(fx+fw+1, fy+fh, rx+1.5, fy+fh); doc.setLineDashPattern([],0);
-    doc.setDrawColor(...PX.ink); doc.line(rx, fy, rx, fy+fh); tick(rx,fy); tick(rx,fy+fh);
-    doc.setFont("helvetica","bold"); doc.setFontSize(8); doc.setTextColor(...PX.ink); const ht = `${nIN(d.hmm)} mm`; doc.text(ht, rx+3.6, fy+fh/2+doc.getTextWidth(ht)/2, {angle:90});
-    doc.setFont("helvetica","normal"); doc.setFontSize(6.4); doc.setTextColor(...PX.mute); const hf = ftIn(d.hmm); doc.text(hf, rx-1.3, fy+fh/2+doc.getTextWidth(hf)/2, {angle:90});
-    if(panels.length>1){ const ty = fy - (hasTrack ? 6.5 : 4.5); doc.setDrawColor(...PX.ink); doc.line(fx, ty, fx+fw, ty);
-      for(let i=0;i<=panels.length;i++) tick(fx+pw*i, ty);
-      doc.setFontSize(6.4); doc.setTextColor(...PX.ink); for(let i=0;i<panels.length;i++) doc.text(`~${nIN(d.wmm/panels.length)}`, fx+pw*i+pw/2, ty-1.2, {align:"center"}); }
-    if(bands.length>1){ const lx = fx-8; doc.setDrawColor(...PX.ink); doc.line(lx, fy, lx, fy+fh); tick(lx, fy);
-      doc.setFontSize(6.4); doc.setTextColor(...PX.ink);
-      bands.forEach(b => { tick(lx, b.y+b.hh); const t = `~${nIN(d.hmm*b.hh/fh)}`; if(b.hh > doc.getTextWidth(t)+1) doc.text(t, lx-1.3, b.y+b.hh/2+doc.getTextWidth(t)/2, {angle:90}); }); }
-  }catch(e){ /* drawing problems never stop the PDF */ }
+/* ---------- Lakshay 26 Dec 2026: one drawing engine for every slim item (single systems and combinations), drawn like a shop drawing:
+   profile in its finish colour, glass panes, doors with handle, sliding arrows and track, dimension chains in mm with feet-inches ---------- */
+function unitPanels(u){ const sys = String(u.system||u.sys||"").toUpperCase(), n = Math.max(1, num(u.qty)||1);
+  if(Array.isArray(u.panels) && u.panels.length) return u.panels;
+  const base = SYS_LAYOUTS[sys] || (/SWING/.test(sys) ? ["W"] : /SLID|SYNCHRO/.test(sys) ? ["S<"] : ["F"]);
+  if(base.length > 1) return Array.from({length:n}, () => base).flat();
+  if(base[0] === "W") return n === 2 ? ["W","WR"] : Array.from({length:n}, () => "W");
+  return Array.from({length:n}, () => base[0]); }
+function slimLayout(it){
+  const s = it.slim || it.blandox || {}, cells = [];
+  const bandsOf = (lines, hmm) => { const L = Array.isArray(lines) ? lines.filter(l => l && (l.glass || l.desc)) : []; const tot = L.reduce((a,l) => a + Math.max(0, num(l.hft)), 0);
+    return L.length ? L.map(l => ({name:String(l.glass||""), label:String(l.desc||l.glass||""), frac: tot ? Math.max(0, num(l.hft))/tot : 1/L.length})) : []; };
+  const addRun = (panels, x0, y0, wmm, hmm, lines, divSrc, track) => { const pw = wmm/panels.length, bands = bandsOf(lines, hmm), dv = divCounts(divSrc||{});
+    panels.forEach((k, i) => cells.push({x:x0 + pw*i, y:y0, w:pw, h:hmm, kind:k, bands, div:dv, track: track || k[0]==="S"})); };
+  if(s.combo){
+    const units = (s.units||[]).map(u => ({...u, w:u.width, wu:u.widthUnit, h:u.height, hu:u.heightUnit}));
+    const L = comboLayout(units); if(!L.wmm || !L.hmm) return null;
+    const put = (e, x0, y0) => { const u = e.u; addRun(unitPanels(u), x0, y0, e.wmm, e.hmm, u.glass, u, /WITH TRACK/i.test(u.system||u.sys||"")); };
+    let cx = 0; L.cols.forEach(c => { let top = L.hmm - c.bottom.hmm; put(c.bottom, cx + (c.wmm - c.bottom.wmm)/2, top); c.tops.forEach(t => { top -= t.hmm; put(t, cx + (c.wmm - t.wmm)/2, top); }); cx += c.wmm; });
+    const wu = String((units[0]||{}).wu || "INCH"), f = {MM:1, CM:10, INCH:25.4, FT:304.8}[wu.toUpperCase()] || 25.4, r = mm => Math.round(mm/f*100)/100;
+    return {W:L.wmm, H:L.hmm, cells, colour:s.colour, wTxt:`W ${r(L.wmm)} ${wu.toLowerCase()}`, hTxt:`H ${r(L.hmm)} ${wu.toLowerCase()}`, brand: s.range ? rangeBrand(s.range) : ""};
+  }
+  const d = slimDims(it), sys = String(s.system||"").toUpperCase(), hBlank = String(s.height ?? "").trim()==="";
+  addRun(panelsOf(s), 0, 0, d.wmm, d.hmm, s.glass, s, sys === "FIX PARTITION WITH TRACK");
+  return {W:d.wmm, H:d.hmm, cells, colour:s.colour, wTxt:`W ${s.width} ${String(s.widthUnit||"FT").toLowerCase()}`, hTxt: hBlank ? `H ${ft1(d.hmm/304.8)} ft` : `H ${s.height} ${String(s.heightUnit||"FT").toLowerCase()}`, brand: s.range ? rangeBrand(s.range) : ""};
 }
+function renderLayout(doc, L, x, y, w, h, o){
+  const out = {anchors:[]}; if(!L || !L.cells.length) return out;
+  try{
+    const big = !!o.big, nodim = !!o.nodim, anyTrack = L.cells.some(c => c.track);
+    const xs = [...new Set(L.cells.flatMap(c => [Math.round(c.x), Math.round(c.x + c.w)]))].sort((a,b) => a-b);
+    const ys = [...new Set(L.cells.flatMap(c => [Math.round(c.y), Math.round(c.y + c.h)]))].sort((a,b) => a-b);
+    const chainX = big && !nodim && xs.length > 2, chainY = big && !nodim && ys.length > 2;
+    const padT = big ? (chainX ? 12 : 4) + (anyTrack ? 3.5 : 0) : (anyTrack ? 2 : 0.6), padB = big ? (nodim ? 3 : 15) : (nodim ? 0.5 : 4.5);
+    const padL = big ? (chainY ? 17 : 6) : (nodim ? 0.5 : 4.5), padR = big ? (nodim ? 3 : 16) : 0.5;
+    const aw = w - padL - padR, ah = h - padT - padB, k = Math.min(aw / L.W, ah / L.H), fw = L.W*k, fh = L.H*k;
+    const fx = x + padL + (aw - fw)/2, fy = y + padT + (big ? 0 : (ah - fh)/2);
+    let pc = profileRgb(L.colour); if(pc[0]*0.3 + pc[1]*0.59 + pc[2]*0.11 > 165) pc = pc.map(v => Math.round(v*0.72)); // light finishes still need to read on paper
+    const X = mm => fx + mm*k, Y = mm => fy + mm*k, lw = big ? {frame:1.5, mull:1.1, bar:0.7, div:0.55} : {frame:0.75, mull:0.55, bar:0.4, div:0.3};
+    // glass
+    L.cells.forEach(c => { const cx = X(c.x), cy = Y(c.y), cw = c.w*k, ch = c.h*k;
+      const bands = c.bands.length ? c.bands : [{name:"", label:"", frac:1}]; let gy = cy;
+      c._b = bands.map(b => { const t = glassTint(b.name), hh = ch*b.frac, r = {b, t, y:gy, hh};
+        doc.setFillColor(...(b.name ? t.fill : [233,241,246])); doc.rect(cx, gy, cw, hh, "F");
+        if(/flut|reed/i.test(b.name)){ doc.setDrawColor(...t.line); doc.setLineWidth(0.1); for(let xx = cx+(big?1.2:0.7); xx < cx+cw-0.3; xx += big ? 1.5 : 0.8) doc.line(xx, gy+0.3, xx, gy+hh-0.3); }
+        if(/fabric|mesh/i.test(b.name)){ doc.setDrawColor(...t.line); doc.setLineWidth(0.1); for(let yy = gy+(big?1.2:0.7); yy < gy+hh-0.3; yy += big ? 1.6 : 0.8) doc.line(cx+0.3, yy, cx+cw-0.3, yy); }
+        gy += hh; return r; }); });
+    // profile: dividers, transoms, cell frames, outer frame
+    doc.setDrawColor(...pc);
+    L.cells.forEach(c => { const cx = X(c.x), cy = Y(c.y), cw = c.w*k, ch = c.h*k;
+      doc.setLineWidth(lw.div); for(let j=1;j<=c.div.v;j++){ const xx = cx + cw*j/(c.div.v+1); doc.line(xx, cy, xx, cy+ch); }
+      for(let j=1;j<=c.div.h;j++){ const yy = cy + ch*j/(c.div.h+1); doc.line(cx, yy, cx+cw, yy); }
+      doc.setLineWidth(lw.bar); c._b.slice(0,-1).forEach(r => doc.line(cx, r.y+r.hh, cx+cw, r.y+r.hh));
+      doc.setLineWidth(lw.mull); doc.rect(cx, cy, cw, ch, "S"); });
+    // outer outline of each column (the frame), drawn heavier
+    doc.setLineWidth(lw.frame); L.cells.forEach(c => { const cx = X(c.x), cy = Y(c.y), cw = c.w*k, ch = c.h*k;
+      const edge = (a, b) => L.cells.some(o2 => o2 !== c && a(o2)) ? null : b(); 
+      edge(o2 => Math.abs(o2.y + o2.h - c.y) < 1 && o2.x < c.x + c.w - 1 && o2.x + o2.w > c.x + 1, () => doc.line(cx, cy, cx+cw, cy));
+      edge(o2 => Math.abs(o2.y - (c.y + c.h)) < 1 && o2.x < c.x + c.w - 1 && o2.x + o2.w > c.x + 1, () => doc.line(cx, cy+ch, cx+cw, cy+ch));
+      edge(o2 => Math.abs(o2.x + o2.w - c.x) < 1 && o2.y < c.y + c.h - 1 && o2.y + o2.h > c.y + 1, () => doc.line(cx, cy, cx, cy+ch));
+      edge(o2 => Math.abs(o2.x - (c.x + c.w)) < 1 && o2.y < c.y + c.h - 1 && o2.y + o2.h > c.y + 1, () => doc.line(cx+cw, cy, cx+cw, cy+ch)); });
+    // tracks over sliding panels
+    doc.setFillColor(...pc); L.cells.filter(c => c.track).forEach(c => doc.rect(X(c.x) - 0.3, Y(c.y) - (big ? 2.6 : 1.4), c.w*k + 0.6, big ? 1.6 : 0.9, "F"));
+    // doors, sliding arrows, labels
+    L.cells.forEach(c => { const cx = X(c.x), cy = Y(c.y), cw = c.w*k, ch = c.h*k, mx = cx + cw/2;
+      if(c.kind[0] === "W"){ const hinge = c.kind === "WR" ? cx + cw : cx, lock = c.kind === "WR" ? cx : cx + cw;
+        doc.setDrawColor(...(big ? PX.mute : [120,120,120])); doc.setLineDashPattern(big ? [1.4,1] : [0.8,0.6], 0); doc.setLineWidth(big ? 0.3 : 0.2);
+        doc.line(lock, cy, hinge, cy + ch/2); doc.line(hinge, cy + ch/2, lock, cy + ch); doc.setLineDashPattern([], 0);
+        const hx = lock + (c.kind === "WR" ? 1 : -1) * (big ? 2.4 : 1.2), hl = Math.min(ch*0.16, big ? 16 : 6);
+        doc.setDrawColor(...PX.ink); doc.setLineWidth(big ? 0.9 : 0.5); doc.line(hx, cy + ch*0.52 - hl/2, hx, cy + ch*0.52 + hl/2);
+        out.anchors.push({kind:"door", x:hx, y:cy + ch*0.52 + hl/2}); }
+      else if(c.kind[0] === "S"){ const dir = c.kind.endsWith(">") ? 1 : -1, len = Math.max(big ? 5 : 2.4, Math.min(cw*0.42, big ? 16 : 7)), ay = cy + ch*0.5;
+        doc.setDrawColor(...PX.ink); doc.setLineWidth(big ? 0.45 : 0.3); const a = mx - dir*len/2, tip = mx + dir*len/2, hd = big ? 1.9 : 1.1;
+        doc.line(a, ay, tip, ay); doc.line(tip, ay, tip - dir*hd, ay - hd*0.6); doc.line(tip, ay, tip - dir*hd, ay + hd*0.6); }
+      const lab = c.kind === "F" ? (big ? "FIXED" : "FIX") : c.kind[0] === "W" ? (big ? "SWING DOOR" : "") : (big ? "SLIDING" : "");
+      doc.setFont("helvetica","bold"); doc.setFontSize(big ? 6.2 : 4.6); doc.setTextColor(...PX.ink);
+      const ly = c._b.length > 1 || c.div.h ? cy + Math.min(ch*0.5, big ? 6.5 : 3.2) : cy + ch*0.5 + (c.kind[0] === "S" ? (big ? -3.2 : -1.6) : 1);
+      const pill = (lines, tx, ty, fs, fill) => { const arr = Array.isArray(lines) ? lines : [lines], tw = Math.max(...arr.map(t => doc.getTextWidth(t))) + 1.6, th = fs*0.3528, lh2 = th*1.15;
+        doc.setFillColor(...fill); doc.rect(tx - tw/2, ty - th - 0.4, tw, lh2*(arr.length-1) + th + 1.2, "F"); };
+      const glassAt = yy => { const r = c._b.find(r2 => yy >= r2.y - 0.01 && yy <= r2.y + r2.hh + 0.01) || c._b[0]; return r.b.name ? r.t.fill : [233,241,246]; };
+      if(lab && ch > (big ? 9 : 4) && cw > doc.getTextWidth(lab) + 1){ if(c.div.v || c.div.h || c.kind[0]==="W") pill(lab, mx, ly, big ? 6.2 : 4.6, glassAt(ly)); doc.setTextColor(...PX.ink); doc.text(lab, mx, ly, {align:"center"}); }
+      if(big) c._b.forEach(r => { if(!r.b.label || r.hh < 7) return; doc.setFont("helvetica","normal"); doc.setFontSize(5.3); doc.setTextColor(...(r.b.name ? r.t.text : PX.mute));
+        const ls = doc.splitTextToSize(r.b.label.toUpperCase(), Math.max(10, cw - 3)).slice(0,2), ty = r.y + r.hh/2 + (r === c._b[0] && c._b.length === 1 ? 4.5 : 1);
+        if(c.div.v || c.div.h || c.kind[0]==="W"){ pill(ls, mx, ty, 5.3, r.b.name ? r.t.fill : [233,241,246]); doc.setTextColor(...(r.b.name ? r.t.text : PX.mute)); }
+        doc.text(ls, mx, ty, {align:"center"}); if(!out.anchors.some(a => a.kind === "glass" && a.name === r.b.label)) out.anchors.push({kind:"glass", name:r.b.label, glass:r.b.name, x:mx, y:r.y + r.hh*0.8}); }); });
+    out.anchors.push({kind:"profile", x:fx + Math.min(fw*0.1, 8), y:fy + fh});
+    if(nodim) return Object.assign(out, {fx, fy, fw, fh});
+    if(!big){ doc.setFont("helvetica","normal"); doc.setFontSize(5.6); doc.setTextColor(95); doc.text(L.wTxt, fx + fw/2, fy + fh + 3.4, {align:"center"});
+      doc.text(L.hTxt, fx - 1.5, fy + fh/2 + doc.getTextWidth(L.hTxt)/2, {angle:90}); return Object.assign(out, {fx, fy, fw, fh}); }
+    // dimensions (big)
+    const tick = (px, py) => doc.line(px - 1, py + 1, px + 1, py - 1), ext = (x1, y1, x2, y2) => { doc.setDrawColor(...PX.mute); doc.setLineWidth(0.15); doc.setLineDashPattern([0.6,0.6],0); doc.line(x1, y1, x2, y2); doc.setLineDashPattern([],0); };
+    if(chainX){ const ty = fy - (anyTrack ? 7 : 4.5); xs.forEach(v => ext(X(v), fy - (anyTrack ? 3 : 0.8), X(v), ty - 1.2));
+      doc.setDrawColor(...PX.ink); doc.setLineWidth(0.2); doc.line(X(xs[0]), ty, X(xs[xs.length-1]), ty); xs.forEach(v => tick(X(v), ty));
+      doc.setFont("helvetica","bold"); for(let i=0;i<xs.length-1;i++){ const t = nIN(xs[i+1]-xs[i]), sw = (xs[i+1]-xs[i])*k; doc.setFontSize(sw > 12 ? 6.6 : 5.2); doc.setTextColor(...PX.ink);
+        if(sw > doc.getTextWidth(t) + 0.6) doc.text(t, X(xs[i]) + sw/2, ty - 1.3, {align:"center"});
+        if(sw > 14){ doc.setFont("helvetica","normal"); doc.setFontSize(5); doc.setTextColor(...PX.mute); doc.text(ftIn(xs[i+1]-xs[i]), X(xs[i]) + sw/2, ty + 2.6, {align:"center"}); doc.setFont("helvetica","bold"); } } }
+    if(chainY){ const lx = fx - 8; ys.forEach(v => ext(fx - 0.8, Y(v), lx - 1.2, Y(v)));
+      doc.setDrawColor(...PX.ink); doc.setLineWidth(0.2); doc.line(lx, Y(ys[0]), lx, Y(ys[ys.length-1])); ys.forEach(v => tick(lx, Y(v)));
+      doc.setFont("helvetica","bold"); for(let i=0;i<ys.length-1;i++){ const t = nIN(ys[i+1]-ys[i]), sh = (ys[i+1]-ys[i])*k; doc.setFontSize(sh > 12 ? 6.6 : 5.2); doc.setTextColor(...PX.ink);
+        if(sh > doc.getTextWidth(t) + 0.6) doc.text(t, lx - 1.3, Y(ys[i]) + sh/2 + doc.getTextWidth(t)/2, {angle:90});
+        if(sh > 16){ doc.setFont("helvetica","normal"); doc.setFontSize(5); doc.setTextColor(...PX.mute); const ft = ftIn(ys[i+1]-ys[i]); doc.text(ft, lx + 3, Y(ys[i]) + sh/2 + doc.getTextWidth(ft)/2, {angle:90}); doc.setFont("helvetica","bold"); } } }
+    const by = fy + fh + 8; ext(fx, fy + fh + 1, fx, by + 1.5); ext(fx + fw, fy + fh + 1, fx + fw, by + 1.5);
+    doc.setDrawColor(...PX.ink); doc.setLineWidth(0.2); doc.line(fx, by, fx + fw, by); tick(fx, by); tick(fx + fw, by);
+    doc.setFont("helvetica","bold"); doc.setFontSize(8); doc.setTextColor(...PX.ink); doc.text(`${nIN(L.W)} mm`, fx + fw/2, by - 1.3, {align:"center"});
+    doc.setFont("helvetica","normal"); doc.setFontSize(6.4); doc.setTextColor(...PX.mute); doc.text(ftIn(L.W), fx + fw/2, by + 4, {align:"center"});
+    const rx = fx + fw + 8; ext(fx + fw + 1, fy, rx + 1.5, fy); ext(fx + fw + 1, fy + fh, rx + 1.5, fy + fh);
+    doc.setDrawColor(...PX.ink); doc.setLineWidth(0.2); doc.line(rx, fy, rx, fy + fh); tick(rx, fy); tick(rx, fy + fh);
+    doc.setFont("helvetica","bold"); doc.setFontSize(8); doc.setTextColor(...PX.ink); const ht = `${nIN(L.H)} mm`; doc.text(ht, rx + 3.6, fy + fh/2 + doc.getTextWidth(ht)/2, {angle:90});
+    doc.setFont("helvetica","normal"); doc.setFontSize(6.4); doc.setTextColor(...PX.mute); const hf = ftIn(L.H); doc.text(hf, rx - 1.3, fy + fh/2 + doc.getTextWidth(hf)/2, {angle:90});
+    return Object.assign(out, {fx, fy, fw, fh});
+  }catch(e){ return out; /* drawing problems never stop the PDF */ }
+}
+function drawSystem(doc, it, x, y, w, h){ return renderLayout(doc, slimLayout(it), x, y, w, h, {big:false, nodim:!!it._nodim}); }
+function drawElevation(doc, it, x, y, w, h){ return renderLayout(doc, slimLayout(it), x, y, w, h, {big:true}); }
+function drawCombo(doc, s, x, y, w, h, big){ return renderLayout(doc, slimLayout({slim:s}), x, y, w, h, {big:!!big, nodim:!!s._nodim}); }
 
 function pxElevation(doc, x, no, q, f){
   doc.addPage("a4","landscape"); const W = 297, H = 210, it = x.it, d = slimDims(it), s = d.s;
@@ -2493,19 +2461,18 @@ function pxElevation(doc, x, no, q, f){
   doc.setFont("helvetica","bold"); doc.setFontSize(14.5); doc.setTextColor(...PX.ink); doc.text(title, 13, 37);
   doc.setDrawColor(...PX.gold); doc.setLineWidth(0.5); doc.line(13, 39.2, 13+doc.getTextWidth(title), 39.2);
   doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(...PX.mute); doc.text(`${it.name}  ·  ${d.mmTxt}  ·  ${s.colour||""} finish  ·  Qty ${num(it.qty)}`, 13, 44.5);
-  doc.setFontSize(6.3); doc.text("ALL DIMENSIONS IN MM  ·  FEET-INCHES BELOW  ·  NOT TO SCALE  ·  ~ = INDICATIVE", W-13, 37, {align:"right"});
-  if(drawModeOf(it, q) === "photo"){ doc.setFont("helvetica","bold"); doc.setFontSize(6.6); doc.setTextColor(...PX.gold); doc.text("DRAWING / SKETCH", 40, 54); pdfPhoto(doc, s.photo, 40, 57, W-80, 117); }
-  else if(s.photo && s.photo.data){ drawElevation(doc, it, 20, 50, W-122, 124);
-    doc.setFont("helvetica","bold"); doc.setFontSize(6.6); doc.setTextColor(...PX.gold); doc.text("REFERENCE PHOTO / SKETCH", W-95, 54);
-    pdfPhoto(doc, s.photo, W-95, 57, 82, 112); }
-  else drawElevation(doc, it, 40, 50, W-80, 124);
-  // legend
-  const leg = [{rgb:profileRgb(s.colour), t:`${s.colour||""} slim profile`, solid:true}];
-  (Array.isArray(s.glass) ? s.glass : []).forEach(l => { const t = `${l.glass}${l.desc ? " - "+l.desc : ""}`; if(!leg.some(z=>z.t===t)) leg.push({rgb:glassTint(l.glass).fill, t}); });
-  let lx = 13, ly = 182; doc.setFont("helvetica","bold"); doc.setFontSize(6.5);
-  leg.forEach(z => { const tw = doc.getTextWidth(z.t.toUpperCase()); if(lx + tw + 12 > W-90){ lx = 13; ly += 6; }
-    doc.setFillColor(...z.rgb); doc.setDrawColor(...PX.mute); doc.setLineWidth(0.15); doc.rect(lx, ly-2.8, 5, 3.4, z.solid ? "F" : "FD");
-    doc.setTextColor(...PX.ink); doc.text(z.t.toUpperCase(), lx+7, ly); doc.setDrawColor(...PX.gold); doc.setLineWidth(0.2); doc.line(lx+7, ly+1.1, lx+7+tw, ly+1.1); lx += tw + 15; });
+  doc.setFontSize(6.3); doc.text("ALL DIMENSIONS IN MM  ·  FEET-INCHES BELOW  ·  NOT TO SCALE", W-13, 37, {align:"right"});
+  const R = Object.assign(drawElevation(doc, it, 34, 50, W-68, 116) || {}, {brand: s.range ? rangeBrand(s.range) : ""});
+  // callouts along the bottom, each with a leader line to the drawing
+  const calls = [];
+  calls.push({t:`${s.colour||""} ${R.brand||rangeBrand(s.range||"") || ""} slim profile`.replace(/\s+/g," ").trim(), a:(R.anchors||[]).find(a => a.kind==="profile")});
+  (R.anchors||[]).filter(a => a.kind==="glass").forEach(a => calls.push({t:a.name, a}));
+  { const dA = (R.anchors||[]).find(a => a.kind==="door"); if(dA) calls.push({t:"Swing door with handle", a:dA}); }
+  const cy = 178, slots = calls.slice(0,6), span = (W-95) - 13, sw = span / Math.max(slots.length, 1);
+  slots.forEach((c, k) => { const cx = 13 + sw*k + sw/2; doc.setFont("helvetica","bold"); doc.setFontSize(6.4); doc.setTextColor(...PX.ink);
+    const t = doc.splitTextToSize(c.t.toUpperCase(), sw - 4)[0], tw = doc.getTextWidth(t); doc.text(t, cx, cy, {align:"center"});
+    doc.setDrawColor(...PX.gold); doc.setLineWidth(0.25); doc.line(cx - tw/2, cy + 1.2, cx + tw/2, cy + 1.2);
+    if(c.a){ doc.setLineWidth(0.18); doc.line(cx, cy - 3, c.a.x, c.a.y); doc.setFillColor(...PX.gold); doc.circle(c.a.x, c.a.y, 0.6, "F"); } });
   // title block
   const bx = W-81, by = 181; doc.setDrawColor(...PX.mute); doc.setLineWidth(0.2); doc.rect(bx, by, 68, 17); doc.line(bx+44, by, bx+44, by+17); doc.line(bx, by+11, bx+68, by+11);
   doc.setFont("helvetica","bold"); doc.setFontSize(6.6); doc.setTextColor(...PX.ink); doc.text("FOR CLIENT REVIEW", bx+2, by+4.5);
@@ -2670,7 +2637,7 @@ async function makePdf(){
       if(k === "sec"){ d.cell.styles.fillColor = [243,234,219]; d.cell.styles.fontStyle = "bold"; d.cell.styles.textColor = PX.gold; }
       else if(k === "sub"){ d.cell.styles.fillColor = [255,255,255]; d.cell.styles.fontStyle = "bold"; }
       if(dIdx>=0 && d.column.index===dIdx && isSlim(rowIt[d.row.index]) && drawModeOf(rowIt[d.row.index], q) !== "none") d.cell.styles.minCellHeight = 32; },
-    didDrawCell: d => { if(d.section==="body" && dIdx>=0 && d.column.index===dIdx){ const it = rowIt[d.row.index]; const dm = isSlim(it) ? drawModeOf(it, q) : "none"; if(dm === "photo") pdfPhoto(doc, (it.slim||it.blandox).photo, d.cell.x+1.5, d.cell.y+1.5, d.cell.width-3, d.cell.height-3); else if(dm === "auto") drawSystem(doc, it, d.cell.x+1.5, d.cell.y+1.5, d.cell.width-3, Math.min(d.cell.height-3, 36)); } },
+    didDrawCell: d => { if(d.section==="body" && dIdx>=0 && d.column.index===dIdx){ const it = rowIt[d.row.index]; const dm = isSlim(it) ? drawModeOf(it, q) : "none"; if(dm === "auto") drawSystem(doc, it, d.cell.x+1.5, d.cell.y+1.5, d.cell.width-3, Math.min(d.cell.height-3, 36)); } },
     head:[cols.map(cl=> c.incl && cl.h==="Rate" ? "Rate (incl. GST)" : c.incl && cl.h==="Amount" ? "Amount (incl. GST)" : cl.h)], body,
     margin:{left:M,right:M}, theme:"grid",
     styles:{font:"helvetica",fontSize:8.5,cellPadding:2.2,lineColor:line,lineWidth:.2,textColor:30,valign:"top"},
@@ -2695,11 +2662,6 @@ async function makePdf(){
   if(y > 262){ doc.addPage(); y = 20; }
   doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.text(`For ${f.name}`, W-M, y+4, {align:"right"});
   doc.setFont("helvetica","normal"); doc.setFontSize(8); doc.setTextColor(110); doc.text("Authorised signatory", W-M, y+20, {align:"right"});
-  { const ph = q.items.map((it,i) => ({it, i})).filter(x => x.it.slim && x.it.slim.photo && x.it.slim.photo.data);
-    if(ph.length){ doc.addPage(); doc.setFont("helvetica","bold"); doc.setFontSize(12); doc.setTextColor(30); doc.text("Reference photos", M, 20);
-      let py = 28; ph.forEach(x => { if(py > 200){ doc.addPage(); py = 20; }
-        doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(30); doc.text(doc.splitTextToSize(`${x.i+1}. ${x.it.name}`, W-2*M)[0], M, py);
-        pdfPhoto(doc, x.it.slim.photo, M, py+3, W-2*M, 82); py += 92; }); } }
   watermark(doc, 1);
   const pages = doc.getNumberOfPages(); for(let p=1;p<=pages;p++){ doc.setPage(p); doc.setFontSize(7.5); doc.setTextColor(140); doc.text(`${qNo(q)}  ·  Page ${p} of ${pages}`, W/2, 292, {align:"center"}); }
   const name = `${qFile(q)} ${cl.name||"Quote"}.pdf`.replace(/[^\w .\-]+/g,"");
