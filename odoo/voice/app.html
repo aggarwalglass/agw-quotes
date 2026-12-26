@@ -162,7 +162,7 @@ async function startAI(){
     const ws=S.ws=new WebSocket('wss://api.openai.com/v1/realtime',['realtime','openai-insecure-api-key.'+r.result.value]);
     await new Promise((go,no)=>{
       ws.onerror=()=>{no(new Error('ws'));S.no(new Error('ws'));};ws.onclose=()=>{no(new Error('closed'));S.no(new Error('closed'));};
-      ws.onopen=()=>ws.send(JSON.stringify({type:'session.update',session:{type:'transcription',audio:{input:{format:{type:'audio/pcm',rate:24000},transcription:Object.assign({model:'gpt-4o-transcribe',prompt:(WORDS&&WORDS[lg])||''},lg==='pa'?{}:{language:lg}),turn_detection:null,noise_reduction:{type:'near_field'}}}}}));
+      ws.onopen=()=>ws.send(JSON.stringify({type:'session.update',session:{type:'transcription',audio:{input:{format:{type:'audio/pcm',rate:24000},transcription:Object.assign({model:'gpt-4o-transcribe',prompt:(WORDS&&WORDS[lg])||''},lg==='pa'?{}:{language:lg}),turn_detection:null,noise_reduction:null /* tested 26 Dec: OpenAI's own filter made names and towns worse */}}}}));
       ws.onmessage=e=>{const j=JSON.parse(e.data);
         if(j.type==='session.updated'){S.ready=true;S.q.splice(0).forEach(x=>ws.send(x));go();}
         else if(j.type==='conversation.item.input_audio_transcription.completed')S.ok(j.transcript);
@@ -176,7 +176,9 @@ async function startAI(){
     try{
       if(S.peak<500)throw new Error('quiet');
       await open;S.ws.send(JSON.stringify({type:'input_audio_buffer.commit'}));
-      addSaid(await Promise.race([wait,new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),25000))]));
+      const t=(await Promise.race([wait,new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),25000))])||'').trim();
+      if(!t||(WORDS&&t.length>=25&&String(WORDS[lg]||'').includes(t.slice(0,25))))throw new Error('quiet'); /* on silence it repeats the word list */
+      addSaid(t);
     }catch(e){toast(e.message==='quiet'?'Nothing was heard. Speak closer to the phone':'Could not write that. Check the internet and speak again',5000);}
     try{S.ws&&S.ws.close();}catch(e){}ai=null;if(m)m.disabled=false;if(l())l().textContent='';
   };
