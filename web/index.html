@@ -2124,7 +2124,7 @@ function drawPayBox(doc, x, y, w, f, accent){
   const L = payLines(f), extra = !L.length && String(f.bank||"").trim() ? doc.splitTextToSize(String(f.bank), w-50) : [];
   if(!L.length && !extra.length && !f.upiId) return 0;
   const qr = upiPayload(f), qs = qr ? 30 : 0, h = Math.max(qs + 12, 12 + (L.length||extra.length)*5.2 + 4);
-  doc.setDrawColor(...(accent||[200,204,208])); doc.setLineWidth(0.3); doc.roundedRect(x, y, w, h, 2, 2, "S");
+  doc.setFillColor(252,250,246); doc.setDrawColor(...(accent||[200,204,208])); doc.setLineWidth(0.3); doc.roundedRect(x, y, w, h, 2, 2, "FD");
   doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(...(accent||[60,60,60])); doc.text("PAYMENT DETAILS", x+4, y+6.5);
   let ly = y+12.5; doc.setFontSize(8.5);
   L.forEach(([k,v]) => { doc.setFont("helvetica","normal"); doc.setTextColor(120,116,108); doc.text(k, x+4, ly); doc.setFont("helvetica","bold"); doc.setTextColor(40,40,38); doc.text(String(v), x+30, ly); ly += 5.2; });
@@ -2174,7 +2174,7 @@ function totalLines(q, c, intra){
   L.push(["Round off", (c.round<0?"-":"")+inr(Math.abs(c.round))]);
   return L;
 }
-const PX = { cream:[251,249,244], gold:[155,120,76], ink:[42,41,38], mute:[128,122,112], rule:[218,204,180], soft:[249,246,240] };
+const PX = { beige:[252,250,246], beige2:[246,241,232], glass:[232,242,241], cream:[251,249,244], gold:[155,120,76], ink:[42,41,38], mute:[128,122,112], rule:[218,204,180], soft:[249,246,240] };
 /* Lakshay 26 Dec 2026: drawings can be corrected per item (panel by panel) or left out; the site sketch photo is only a reference for the team */
 const PANEL_TYPES = [["F","Fixed"],["S<","Sliding ←"],["S>","Sliding →"],["W","Door, hinge left"],["WR","Door, hinge right"]];
 const drawModeOf = (it, q) => { if(q && q.drawings === false) return "none"; const s = (it && (it.slim||it.blandox)) || {}; return s.draw === "none" ? "none" : "auto"; }; // Lakshay 26 Dec 2026: the site sketch photo is never printed
@@ -2204,7 +2204,7 @@ function layoutSvg(it){
   const W = 300, k = Math.min(W / L.W, 200 / L.H), H = L.H*k, pc = profileRgb(L.colour).join(","), c2 = v => Math.round(v*k*10)/10;
   let g = "";
   L.cells.forEach(c => { const x = c2(c.x)+2, y = c2(c.y)+6, w = c2(c.w), h = c2(c.h), mx = x + w/2, cy = y + h/2;
-    g += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#e6f0f6" stroke="rgb(${pc})" stroke-width="2"/>`;
+    g += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#e8f2f1" stroke="rgb(${pc})" stroke-width="2"/>`;
     for(let j=1;j<=c.div.v;j++) g += `<line x1="${x+w*j/(c.div.v+1)}" x2="${x+w*j/(c.div.v+1)}" y1="${y}" y2="${y+h}" stroke="rgb(${pc})" stroke-width="1"/>`;
     for(let j=1;j<=c.div.h;j++) g += `<line y1="${y+h*j/(c.div.h+1)}" y2="${y+h*j/(c.div.h+1)}" x1="${x}" x2="${x+w}" stroke="rgb(${pc})" stroke-width="1"/>`;
     if(c.track) g += `<rect x="${x}" y="${y-4}" width="${w}" height="2.5" fill="rgb(${pc})"/>`;
@@ -2230,9 +2230,9 @@ function glassTint(n){ n = String(n||"");
   if(/grey|gray|black|smoke/i.test(n)) return {fill:[176,180,184], text:[255,255,255], line:[150,154,158]};
   if(/tint/i.test(n)) return {fill:[200,204,209], text:PX.ink, line:[176,182,188]};
   if(/fabric|mesh|lamin/i.test(n)) return {fill:[236,228,212], text:PX.ink, line:[214,200,178]};
-  if(/flut|reed/i.test(n)) return {fill:[219,229,236], text:PX.ink, line:[176,192,204]};
-  if(/frost|matt|acid/i.test(n)) return {fill:[234,238,241], text:PX.ink, line:[210,216,220]};
-  return {fill:[230,240,246], text:PX.ink, line:[205,220,230]}; }
+  if(/flut|reed/i.test(n)) return {fill:[221,234,234], text:PX.ink, line:[178,200,200]};
+  if(/frost|matt|acid/i.test(n)) return {fill:[238,242,241], text:PX.ink, line:[212,220,219]};
+  return {fill:[232,242,241], text:PX.ink, line:[205,224,222]}; }
 function slimDims(it){ const s = it.slim||it.blandox||{}, P = state.prices||{};
   const hBlank = String(s.height??"").trim()==="";
   const wmm = Math.round(toMm(s.width, s.widthUnit||"FT")) || 2438;
@@ -2284,12 +2284,12 @@ function pxHeader(doc, q, f, right){
 
 function pxCard(doc, x, no, y0, gOn){
   const it = x.it, r = x.r, d = slimDims(it), s = d.s, M = 16, cw = 178, ch = 112;
-  doc.setDrawColor(...PX.rule); doc.setLineWidth(0.3); doc.roundedRect(M, y0, cw, ch, 3, 3, "S");
+  doc.setFillColor(...PX.beige); doc.setDrawColor(...PX.rule); doc.setLineWidth(0.3); doc.roundedRect(M, y0, cw, ch, 3, 3, "FD");
   doc.setFillColor(...PX.gold); doc.circle(M+9, y0+9, 4.2, "F");
   doc.setFont("helvetica","bold"); doc.setFontSize(7.5); doc.setTextColor(255); doc.text(pad2(no), M+9, y0+10.3, {align:"center"});
   const colour = s.colour || "";
   const noDraw = (x.drawMode || "auto") === "none";
-  if(!noDraw){ doc.setFillColor(...PX.ink); doc.rect(M+14, y0+16, 70, 5.5, "F");
+  if(!noDraw){ doc.setFillColor(255,255,255); doc.setDrawColor(...PX.rule); doc.setLineWidth(0.2); doc.roundedRect(M+8, y0+13, 82, 94, 1.5, 1.5, "FD"); doc.setFillColor(...PX.ink); doc.rect(M+14, y0+16, 70, 5.5, "F");
     doc.setFontSize(6.5); doc.setTextColor(255); doc.text(`${slim(s.system||"")} - ${colour}`.slice(0,48), M+49, y0+19.8, {align:"center"});
     drawSystem(doc, x.hideSizes ? {...it, _nodim:true} : it, M+12, y0+25, 74, 80); }
   const tx = noDraw ? M+18 : M+96, tw = noDraw ? cw-30 : cw-104; let y = y0+15;
@@ -2375,7 +2375,7 @@ function renderLayout(doc, L, x, y, w, h, o){
     L.cells.forEach(c => { const cx = X(c.x), cy = Y(c.y), cw = c.w*k, ch = c.h*k;
       const bands = c.bands.length ? c.bands : [{name:"", label:"", frac:1}]; let gy = cy;
       c._b = bands.map(b => { const t = glassTint(b.name), hh = ch*b.frac, r = {b, t, y:gy, hh};
-        doc.setFillColor(...(b.name ? t.fill : [233,241,246])); doc.rect(cx, gy, cw, hh, "F");
+        doc.setFillColor(...(b.name ? t.fill : PX.glass)); doc.rect(cx, gy, cw, hh, "F");
         if(/flut|reed/i.test(b.name)){ doc.setDrawColor(...t.line); doc.setLineWidth(0.1); for(let xx = cx+(big?1.2:0.7); xx < cx+cw-0.3; xx += big ? 1.5 : 0.8) doc.line(xx, gy+0.3, xx, gy+hh-0.3); }
         if(/fabric|mesh/i.test(b.name)){ doc.setDrawColor(...t.line); doc.setLineWidth(0.1); for(let yy = gy+(big?1.2:0.7); yy < gy+hh-0.3; yy += big ? 1.6 : 0.8) doc.line(cx+0.3, yy, cx+cw-0.3, yy); }
         gy += hh; return r; }); });
@@ -2411,11 +2411,11 @@ function renderLayout(doc, L, x, y, w, h, o){
       const ly = c._b.length > 1 || c.div.h ? cy + Math.min(ch*0.5, big ? 6.5 : 3.2) : cy + ch*0.5 + (c.kind[0] === "S" ? (big ? -3.2 : -1.6) : 1);
       const pill = (lines, tx, ty, fs, fill) => { const arr = Array.isArray(lines) ? lines : [lines], tw = Math.max(...arr.map(t => doc.getTextWidth(t))) + 1.6, th = fs*0.3528, lh2 = th*1.15;
         doc.setFillColor(...fill); doc.rect(tx - tw/2, ty - th - 0.4, tw, lh2*(arr.length-1) + th + 1.2, "F"); };
-      const glassAt = yy => { const r = c._b.find(r2 => yy >= r2.y - 0.01 && yy <= r2.y + r2.hh + 0.01) || c._b[0]; return r.b.name ? r.t.fill : [233,241,246]; };
+      const glassAt = yy => { const r = c._b.find(r2 => yy >= r2.y - 0.01 && yy <= r2.y + r2.hh + 0.01) || c._b[0]; return r.b.name ? r.t.fill : PX.glass; };
       if(lab && ch > (big ? 9 : 4) && cw > doc.getTextWidth(lab) + 1){ if(c.div.v || c.div.h || c.kind[0]==="W") pill(lab, mx, ly, big ? 6.2 : 4.6, glassAt(ly)); doc.setTextColor(...PX.ink); doc.text(lab, mx, ly, {align:"center"}); }
       if(big) c._b.forEach(r => { if(!r.b.label || r.hh < 7) return; doc.setFont("helvetica","normal"); doc.setFontSize(5.3); doc.setTextColor(...(r.b.name ? r.t.text : PX.mute));
         const ls = doc.splitTextToSize(r.b.label.toUpperCase(), Math.max(10, cw - 3)).slice(0,2), ty = r.y + r.hh/2 + (r === c._b[0] && c._b.length === 1 ? 4.5 : 1);
-        if(c.div.v || c.div.h || c.kind[0]==="W"){ pill(ls, mx, ty, 5.3, r.b.name ? r.t.fill : [233,241,246]); doc.setTextColor(...(r.b.name ? r.t.text : PX.mute)); }
+        if(c.div.v || c.div.h || c.kind[0]==="W"){ pill(ls, mx, ty, 5.3, r.b.name ? r.t.fill : PX.glass); doc.setTextColor(...(r.b.name ? r.t.text : PX.mute)); }
         doc.text(ls, mx, ty, {align:"center"}); if(!out.anchors.some(a => a.kind === "glass" && a.name === r.b.label)) out.anchors.push({kind:"glass", name:r.b.label, glass:r.b.name, x:mx, y:r.y + r.hh*0.8}); }); });
     out.anchors.push({kind:"profile", x:fx + Math.min(fw*0.1, 8), y:fy + fh});
     if(nodim) return Object.assign(out, {fx, fy, fw, fh});
@@ -2522,7 +2522,7 @@ function pxQuote(doc, q, f, c){
     head:[cols.map(cc=> c.incl && cc.h==="Rate" ? "Rate (incl. GST)" : c.incl && cc.h==="Amount" ? "Amount (incl. GST)" : cc.h)], body,
     styles:{font:"helvetica", fontSize:8.5, textColor:PX.ink, cellPadding:{top:3.2,bottom:3.2,left:2.6,right:2.6}, valign:"middle", lineHeight:1.15},
     headStyles:{fillColor:PX.gold, textColor:255, fontStyle:"bold", fontSize:7.8},
-    alternateRowStyles:{fillColor:PX.soft}, columnStyles:colStyles,
+    bodyStyles:{fillColor:PX.beige}, alternateRowStyles:{fillColor:PX.beige2}, columnStyles:colStyles,
     didParseCell: dd => { if(dd.section!=="body") return; const k = kindOf[dd.row.index];
       if(k === "sec"){ dd.cell.styles.fillColor = [243,234,219]; dd.cell.styles.cellPadding = {top:3.4,bottom:3.4,left:2.6,right:2.6}; }
       else if(k === "sub"){ dd.cell.styles.fillColor = [255,255,255]; dd.cell.styles.fontStyle = "bold"; dd.cell.styles.textColor = PX.gold; } },
@@ -2641,7 +2641,7 @@ async function makePdf(){
     head:[cols.map(cl=> c.incl && cl.h==="Rate" ? "Rate (incl. GST)" : c.incl && cl.h==="Amount" ? "Amount (incl. GST)" : cl.h)], body,
     margin:{left:M,right:M}, theme:"grid",
     styles:{font:"helvetica",fontSize:8.5,cellPadding:2.2,lineColor:line,lineWidth:.2,textColor:30,valign:"top"},
-    headStyles:{fillColor:PX.gold,textColor:255,fontStyle:"bold"}, alternateRowStyles:{fillColor:PX.soft},
+    headStyles:{fillColor:PX.gold,textColor:255,fontStyle:"bold"}, bodyStyles:{fillColor:PX.beige}, alternateRowStyles:{fillColor:PX.beige2},
     columnStyles:colStyles });
   y = doc.lastAutoTable.finalY + 6;
   const tRows = totalLines(q, c, intra);
