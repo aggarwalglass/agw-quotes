@@ -1861,6 +1861,8 @@ function bind(){
   document.querySelectorAll("[data-dm]").forEach(el => el.addEventListener("change", () => { const s = sOf(el.dataset.dm); s.draw = el.value; mark(); render(); }));
   document.querySelectorAll("[data-upn]").forEach(el => el.addEventListener("change", () => { const [i,ui,j] = el.dataset.upn.split(":").map(Number); const u = sOf(i).units[ui]; u.panels = [...unitPanels(u)]; u.panels[j] = el.value; mark(); rerenderKeep(el.id); }));
   document.querySelectorAll("[data-upl]").forEach(el => el.addEventListener("change", () => { const [i,ui] = el.dataset.upl.split(":").map(Number); sOf(i).units[ui].place = el.value; mark(); rerenderKeep(el.id); }));
+  document.querySelectorAll("[data-dhp]").forEach(el => el.addEventListener("change", () => { const s = sOf(el.dataset.dhp), v = el.value; delete s.handleCustom;
+    if(v === "c"){ s.handleCustom = true; } else if(v === "1524L"){ s.handle = "1524"; s.lock = true; } else if(v){ s.handle = v; } else { delete s.handle; delete s.lock; } mark(); render(); }));
   document.querySelectorAll("[data-dh]").forEach(el => el.addEventListener("change", () => { sOf(el.dataset.dh).handle = String(el.value).replace(/[^\d.]/g,""); mark(); rerenderKeep(el.id); }));
   document.querySelectorAll("[data-dl]").forEach(el => el.addEventListener("change", () => { sOf(el.dataset.dl).lock = el.checked; mark(); rerenderKeep(el.id); }));
   document.querySelectorAll("[data-dps]").forEach(el => el.addEventListener("change", () => { sOf(el.dataset.dps).profileSize = el.value.trim(); mark(); rerenderKeep(el.id); }));
@@ -2183,6 +2185,7 @@ const PX = { beige:[252,250,246], beige2:[246,241,232], glass:[232,242,241], cre
 const PANEL_TYPES = [["F","Fixed"],["S<","Sliding ←"],["S>","Sliding →"],["W","Door, hinge left"],["WR","Door, hinge right"]];
 const drawModeOf = (it, q) => { if(q && q.drawings === false) return "none"; const s = (it && (it.slim||it.blandox)) || {}; return s.draw === "none" ? "none" : "auto"; }; // Lakshay 26 Dec 2026: the site sketch photo is never printed
 function panelsOf(s){ if(Array.isArray(s.panels) && s.panels.length) return s.panels; return SYS_LAYOUTS[String(s.system||"").toUpperCase()] || ["F"]; }
+const handleSel = s => { if(s.handleCustom) return "c"; const h = num(s.handle); if(!h) return ""; if(h === 1524 && s.lock) return "1524L"; return ["450","600","900","1200"].includes(String(h)) ? String(h) : "c"; };
 function drawEditHtml(it, i){
   const s = it.slim || it.blandox || {}, mode = s.draw === "none" ? "none" : "auto", combo = !!s.combo, LY = slimLayout(it), hasDoor = !!(LY && LY.cells.some(c => c.kind[0] === "W"));
   const sel = (id, data, v, n) => `<select id="${id}" ${data} aria-label="Panel ${n}" style="width:auto">${PANEL_TYPES.map(([val,t]) => `<option value="${val}" ${v===val?"selected":""}>${n}. ${t}</option>`).join("")}</select>`;
@@ -2201,8 +2204,9 @@ function drawEditHtml(it, i){
       <input id="dph-${i}" data-dph="${i}" type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0">
       ${state.drawMsg && state.drawMsg.i===i ? `<span class="note">${esc(state.drawMsg.t)}</span>` : ""}</div>
     ${mode==="auto" ? (combo ? units() : single()) + `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:end;margin-top:8px">
-        ${hasDoor ? `<label class="f" style="width:150px">Handle length (mm)<input id="dh-${i}" data-dh="${i}" type="text" inputmode="numeric" autocomplete="off" value="${esc(s.handle||"")}" placeholder="e.g. 600"></label>
-        <label class="row" style="gap:6px;align-items:center"><input id="dl-${i}" data-dl="${i}" type="checkbox" ${s.lock ? "checked" : ""}> Lock</label>` : ""}
+        ${hasDoor ? `<label class="f" style="width:170px">Handle on drawing<select id="dhp-${i}" data-dhp="${i}">${[["","From add-ons / standard"],["450","450 mm"],["600","600 mm"],["900","900 mm"],["1200","1200 mm"],["1524L","5 ft handle with lock"],["c","Other length…"]].map(([v,t]) => `<option value="${v}" ${handleSel(s)===v?"selected":""}>${t}</option>`).join("")}</select></label>
+        ${handleSel(s)==="c" ? `<label class="f" style="width:130px">Length (mm)<input id="dh-${i}" data-dh="${i}" type="text" inputmode="numeric" autocomplete="off" value="${esc(s.handle||"")}" placeholder="e.g. 750"></label>` : ""}
+        <label class="row" style="gap:6px;align-items:center"><input id="dl-${i}" data-dl="${i}" type="checkbox" ${doorHw(s).lock ? "checked" : ""}> Lock</label>` : ""}
         <label class="f" style="width:170px">Profile size (on drawing)<input id="dps-${i}" data-dps="${i}" autocomplete="off" value="${esc(s.profileSize||"")}" placeholder="e.g. 16x45 mm"></label></div>` + `<div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-start;margin-top:8px"><div style="flex:1 1 240px;min-width:0">${layoutSvg(it)}</div>
       ${s.photo && s.photo.data ? `<div style="flex:0 1 150px"><img src="${s.photo.data}" alt="Site sketch" style="max-height:150px;max-width:100%;border-radius:6px;border:1px solid var(--line)"><div class="note">Site sketch, for you to copy. Not printed.</div></div>` : ""}</div>` : ""}
   </div>`;
@@ -2349,6 +2353,14 @@ function unitPanels(u){ const sys = String(u.system||u.sys||"").toUpperCase(), n
   if(base.length > 1) return Array.from({length:n}, () => base).flat();
   if(base[0] === "W") return n === 2 ? ["W","WR"] : Array.from({length:n}, () => "W");
   return Array.from({length:n}, () => base[0]); }
+const hLabel = h => (h === 1524 || h === 1500) ? `5 FT (${nIN(h)} MM)` : `${nIN(h)} MM`;
+function doorHw(s){ // Lakshay 27 Dec 2026: handle length / lock for the drawing; typed values win, else read from the item's add-ons
+  const ad = Array.isArray(s.addons) ? s.addons.map(l => String(l.label||l.desc||"")) : [];
+  let h = num(s.handle), lock = s.lock;
+  if(!h){ for(const t of ad){ if(!/handle/i.test(t)) continue; const mm = t.match(/(\d{3,4})\s*mm/i), ft = t.match(/(\d+(?:\.\d+)?)\s*(?:ft|feet)/i); if(mm){ h = num(mm[1]); break; } if(ft){ h = Math.round(num(ft[1])*304.8); break; } } }
+  if(lock == null) lock = ad.some(t => /lock/i.test(t));
+  return {handle:h, lock:!!lock};
+}
 function slimLayout(it){
   const s = it.slim || it.blandox || {}, cells = [];
   const bandsOf = (lines, hmm) => { const L = Array.isArray(lines) ? lines.filter(l => l && (l.glass || l.desc)) : []; const tot = L.reduce((a,l) => a + Math.max(0, num(l.hft)), 0);
@@ -2361,11 +2373,11 @@ function slimLayout(it){
     const put = (e, x0, y0) => { const u = e.u; addRun(unitPanels(u), x0, y0, e.wmm, e.hmm, u.glass, u, /WITH TRACK/i.test(u.system||u.sys||"")); };
     const corners = []; let cx = 0; L.cols.forEach(c => { if(c.corner) corners.push(cx); let top = L.hmm - c.bottom.hmm; put(c.bottom, cx + (c.wmm - c.bottom.wmm)/2, top); c.tops.forEach(t => { top -= t.hmm; put(t, cx + (c.wmm - t.wmm)/2, top); }); cx += c.wmm; });
     const wu = String((units[0]||{}).wu || "INCH"), f = {MM:1, CM:10, INCH:25.4, FT:304.8}[wu.toUpperCase()] || 25.4, r = mm => Math.round(mm/f*100)/100;
-    return {W:L.wmm, H:L.hmm, cells, corners, handle:num(s.handle), lock:!!s.lock, colour:s.colour, wTxt:`W ${r(L.wmm)} ${wu.toLowerCase()}`, hTxt:`H ${r(L.hmm)} ${wu.toLowerCase()}`, brand: s.range ? rangeBrand(s.range) : ""};
+    return {W:L.wmm, H:L.hmm, cells, corners, ...doorHw(s), colour:s.colour, wTxt:`W ${r(L.wmm)} ${wu.toLowerCase()}`, hTxt:`H ${r(L.hmm)} ${wu.toLowerCase()}`, brand: s.range ? rangeBrand(s.range) : ""};
   }
   const d = slimDims(it), sys = String(s.system||"").toUpperCase(), hBlank = String(s.height ?? "").trim()==="";
   addRun(panelsOf(s), 0, 0, d.wmm, d.hmm, s.glass, s, sys === "FIX PARTITION WITH TRACK");
-  return {W:d.wmm, H:d.hmm, cells, corners:[], handle:num(s.handle), lock:!!s.lock, colour:s.colour, wTxt:`W ${s.width} ${String(s.widthUnit||"FT").toLowerCase()}`, hTxt: hBlank ? `H ${ft1(d.hmm/304.8)} ft` : `H ${s.height} ${String(s.heightUnit||"FT").toLowerCase()}`, brand: s.range ? rangeBrand(s.range) : ""};
+  return {W:d.wmm, H:d.hmm, cells, corners:[], ...doorHw(s), colour:s.colour, wTxt:`W ${s.width} ${String(s.widthUnit||"FT").toLowerCase()}`, hTxt: hBlank ? `H ${ft1(d.hmm/304.8)} ft` : `H ${s.height} ${String(s.heightUnit||"FT").toLowerCase()}`, brand: s.range ? rangeBrand(s.range) : ""};
 }
 function renderLayout(doc, L, x, y, w, h, o){
   const out = {anchors:[]}; if(!L || !L.cells.length) return out;
@@ -2412,7 +2424,7 @@ function renderLayout(doc, L, x, y, w, h, o){
         const hx = lock + (c.kind === "WR" ? 1 : -1) * (big ? 2.4 : 1.2), hl = L.handle ? Math.min(L.handle*k, ch*0.8) : Math.min(ch*0.16, big ? 16 : 6), hc = L.handle ? Math.min(cy + ch - Math.max(1050*k, hl/2 + 1), cy + ch*0.55) : cy + ch*0.52;
         doc.setDrawColor(...PX.ink); doc.setLineWidth(big ? 0.9 : 0.5); doc.line(hx, hc - hl/2, hx, hc + hl/2);
         if(L.lock){ const ls = big ? 2 : 1, lx = hx + (c.kind === "WR" ? 1 : -1) * (big ? 1.8 : 0.9) - ls/2; doc.setLineWidth(big ? 0.35 : 0.2); doc.rect(lx, hc + hl/2 + (big ? 1.5 : 0.8), ls, ls, "S"); }
-        if(big && L.handle){ doc.setFont("helvetica","bold"); doc.setFontSize(5); doc.setTextColor(...PX.ink); const ht = `${nIN(L.handle)} MM HANDLE`, ty = hc + hl/2 + (L.lock ? 7 : 3.5);
+        if(big && L.handle){ doc.setFont("helvetica","bold"); doc.setFontSize(5); doc.setTextColor(...PX.ink); const ht = `${hLabel(L.handle)} HANDLE`, ty = hc + hl/2 + (L.lock ? 7 : 3.5);
           if(ty < cy + ch - 2){ const tw = doc.getTextWidth(ht) + 1.6; doc.setFillColor(...PX.glass); doc.rect(mx - tw/2, ty - 2.1, tw, 2.9, "F"); doc.text(ht, mx, ty, {align:"center"}); } }
         out.anchors.push({kind:"door", x:hx, y:hc + hl/2}); }
       else if(c.kind[0] === "S"){ const dir = c.kind.endsWith(">") ? 1 : -1, len = Math.max(big ? 5 : 2.4, Math.min(cw*0.42, big ? 16 : 7)), ay = cy + ch*0.5;
@@ -2514,7 +2526,7 @@ function pxElevation(doc, x, no, q, f){
   const calls = [];
   calls.push({t:`${s.colour||""} ${R.brand||rangeBrand(s.range||"") || ""} slim profile${s.profileSize ? " " + s.profileSize : ""}`.replace(/\s+/g," ").trim(), a:(R.anchors||[]).find(a => a.kind==="profile")});
   (R.anchors||[]).filter(a => a.kind==="glass").forEach(a => calls.push({t:a.name, a}));
-  { const dA = (R.anchors||[]).find(a => a.kind==="door"); if(dA) calls.push({t:`Swing door${num(s.handle) ? ", " + nIN(num(s.handle)) + " mm handle" : " with handle"}${s.lock ? " + lock" : ""}`, a:dA}); }
+  { const dA = (R.anchors||[]).find(a => a.kind==="door"); if(dA){ const hw = doorHw(s); calls.push({t:`Swing door${hw.handle ? ", " + hLabel(hw.handle).toLowerCase() + " handle" : " with handle"}${hw.lock ? " + lock" : ""}`, a:dA}); } }
   const cy = 178, slots = calls.slice(0,6), span = (W-95) - 13, sw = span / Math.max(slots.length, 1);
   slots.forEach((c, k) => { const cx = 13 + sw*k + sw/2; doc.setFont("helvetica","bold"); doc.setFontSize(6.4); doc.setTextColor(...PX.ink);
     const t = doc.splitTextToSize(c.t.toUpperCase(), sw - 4)[0], tw = doc.getTextWidth(t); doc.text(t, cx, cy, {align:"center"});
