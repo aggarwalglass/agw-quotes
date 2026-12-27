@@ -515,7 +515,7 @@ function comboLayout(units){ // columns left to right; "above" stacks a unit on 
   const cols = [];
   units.forEach((u, i) => { const wmm = toMm(u.w, u.wu) * (num(u.qty) || 1), hmm = String(u.h ?? "").trim()==="" ? (num(u.defH)||10)*304.8 : toMm(u.h, u.hu);
     const e = {u, i, wmm, hmm};
-    if(u.place === "above" && cols.length) cols[cols.length-1].tops.push(e); else cols.push({bottom:e, tops:[]}); });
+    if(u.place === "above" && cols.length) cols[cols.length-1].tops.push(e); else cols.push({bottom:e, tops:[], corner: u.place === "corner" && cols.length > 0}); });
   cols.forEach(c => { c.wmm = Math.max(c.bottom.wmm, ...c.tops.map(t => t.wmm)); c.hmm = c.bottom.hmm + c.tops.reduce((a,t) => a + t.hmm, 0); });
   return {cols, wmm: cols.reduce((a,c) => a + c.wmm, 0), hmm: Math.max(0, ...cols.map(c => c.hmm))};
 }
@@ -555,7 +555,7 @@ function bxComboHtml(m){
       <label class="f">Height<input id="bu-h-${i}" data-bu="${i}:h" type="text" inputmode="decimal" autocomplete="off" value="${esc(u.h)}"></label>
       <label class="f">Unit${unitSel(`bu-hu-${i}`, `${i}:hu`, u.hu)}</label>
       <label class="f">Qty<input id="bu-qty-${i}" data-bu="${i}:qty" type="text" inputmode="numeric" autocomplete="off" value="${esc(u.qty)}"></label>
-      ${i > 0 ? `<label class="f" style="grid-column:span 2">Position<select id="bu-place-${i}" data-bu="${i}:place"><option value="side" ${u.place!=="above" ? "selected" : ""}>Next to the previous unit</option><option value="above" ${u.place==="above" ? "selected" : ""}>On top of the previous unit</option></select></label>` : ""}
+      ${i > 0 ? `<label class="f" style="grid-column:span 2">Position<select id="bu-place-${i}" data-bu="${i}:place"><option value="side" ${u.place!=="above" && u.place!=="corner" ? "selected" : ""}>Next to the previous unit</option><option value="above" ${u.place==="above" ? "selected" : ""}>On top of the previous unit</option><option value="corner" ${u.place==="corner" ? "selected" : ""}>Around a corner (L-shape)</option></select></label>` : ""}
       <label class="f">Vertical dividers<select id="bu-vdiv-${i}" data-bu="${i}:vdiv">${opt(6, u.vdiv)}</select></label>
       <label class="f">Horizontal dividers<select id="bu-hdiv-${i}" data-bu="${i}:hdiv">${opt(8, u.hdiv)}</select></label>
     </div>
@@ -1860,6 +1860,10 @@ function bind(){
   const sOf = i => q.items[+i].slim || q.items[+i].blandox;
   document.querySelectorAll("[data-dm]").forEach(el => el.addEventListener("change", () => { const s = sOf(el.dataset.dm); s.draw = el.value; mark(); render(); }));
   document.querySelectorAll("[data-upn]").forEach(el => el.addEventListener("change", () => { const [i,ui,j] = el.dataset.upn.split(":").map(Number); const u = sOf(i).units[ui]; u.panels = [...unitPanels(u)]; u.panels[j] = el.value; mark(); rerenderKeep(el.id); }));
+  document.querySelectorAll("[data-upl]").forEach(el => el.addEventListener("change", () => { const [i,ui] = el.dataset.upl.split(":").map(Number); sOf(i).units[ui].place = el.value; mark(); rerenderKeep(el.id); }));
+  document.querySelectorAll("[data-dh]").forEach(el => el.addEventListener("change", () => { sOf(el.dataset.dh).handle = String(el.value).replace(/[^\d.]/g,""); mark(); rerenderKeep(el.id); }));
+  document.querySelectorAll("[data-dl]").forEach(el => el.addEventListener("change", () => { sOf(el.dataset.dl).lock = el.checked; mark(); rerenderKeep(el.id); }));
+  document.querySelectorAll("[data-dps]").forEach(el => el.addEventListener("change", () => { sOf(el.dataset.dps).profileSize = el.value.trim(); mark(); rerenderKeep(el.id); }));
   document.querySelectorAll("[data-upx]").forEach(b => b.addEventListener("click", () => { const [i,ui] = b.dataset.upx.split(":").map(Number); delete sOf(i).units[ui].panels; mark(); render(); }));
   document.querySelectorAll("[data-pn]").forEach(el => el.addEventListener("change", () => { const [i,j] = el.dataset.pn.split(":"); const s = sOf(i); s.panels = [...panelsOf(s)]; s.panels[+j] = el.value; mark(); rerenderKeep(el.id); }));
   document.querySelectorAll("[data-pa]").forEach(b => b.addEventListener("click", () => { const s = sOf(b.dataset.pa); s.panels = [...panelsOf(s), "F"]; mark(); render(); }));
@@ -2180,13 +2184,14 @@ const PANEL_TYPES = [["F","Fixed"],["S<","Sliding ←"],["S>","Sliding →"],["W
 const drawModeOf = (it, q) => { if(q && q.drawings === false) return "none"; const s = (it && (it.slim||it.blandox)) || {}; return s.draw === "none" ? "none" : "auto"; }; // Lakshay 26 Dec 2026: the site sketch photo is never printed
 function panelsOf(s){ if(Array.isArray(s.panels) && s.panels.length) return s.panels; return SYS_LAYOUTS[String(s.system||"").toUpperCase()] || ["F"]; }
 function drawEditHtml(it, i){
-  const s = it.slim || it.blandox || {}, mode = s.draw === "none" ? "none" : "auto", combo = !!s.combo;
+  const s = it.slim || it.blandox || {}, mode = s.draw === "none" ? "none" : "auto", combo = !!s.combo, LY = slimLayout(it), hasDoor = !!(LY && LY.cells.some(c => c.kind[0] === "W"));
   const sel = (id, data, v, n) => `<select id="${id}" ${data} aria-label="Panel ${n}" style="width:auto">${PANEL_TYPES.map(([val,t]) => `<option value="${val}" ${v===val?"selected":""}>${n}. ${t}</option>`).join("")}</select>`;
   const single = () => { const P = panelsOf(s); return `<div class="note" style="margin-top:8px">Correct the drawing panel by panel, left to right:</div>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px">${P.map((p,j) => sel(`pn-${i}-${j}`, `data-pn="${i}:${j}"`, p, j+1)).join("")}
         <button class="btn" data-pa="${i}">+ Panel</button>${P.length>1 ? `<button class="btn ghost" data-pr="${i}">− Last panel</button>` : ""}${Array.isArray(s.panels) && s.panels.length ? `<button class="btn ghost" data-px="${i}">Reset</button>` : ""}</div>`; };
   const units = () => `<div class="note" style="margin-top:8px">Correct each unit's panels, left to right (price stays the same):</div>
-      ${(s.units||[]).map((u,ui) => { const P = unitPanels(u); return `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center"><b style="min-width:90px">${esc(u.label || "Unit " + (ui+1))}${ui && u.place==="above" ? " (on top)" : ""}</b>
+      ${(s.units||[]).map((u,ui) => { const P = unitPanels(u); return `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center"><b style="min-width:90px">${esc(u.label || "Unit " + (ui+1))}</b>
+        ${ui ? `<select id="upl-${i}-${ui}" data-upl="${i}:${ui}" aria-label="Position of ${esc(u.label || "unit " + (ui+1))}" style="width:auto"><option value="side" ${u.place!=="above" && u.place!=="corner" ? "selected" : ""}>Next to previous</option><option value="above" ${u.place==="above" ? "selected" : ""}>On top of previous</option><option value="corner" ${u.place==="corner" ? "selected" : ""}>Around a corner (L)</option></select>` : ""}
         ${P.map((p,j) => sel(`upn-${i}-${ui}-${j}`, `data-upn="${i}:${ui}:${j}"`, p, j+1)).join("")}${Array.isArray(u.panels) && u.panels.length ? `<button class="btn ghost" data-upx="${i}:${ui}">Reset</button>` : ""}</div>`; }).join("")}`;
   return `<div class="bxg" style="grid-column:1/-1;margin-top:4px"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:end">
       <label class="f" style="min-width:200px">Drawing in the quote<select id="dm-${i}" data-dm="${i}">
@@ -2195,7 +2200,10 @@ function drawEditHtml(it, i){
       <label class="btn ghost" for="dph-${i}" style="cursor:pointer">${s.photo ? "Change site sketch" : "Add site sketch"}</label>
       <input id="dph-${i}" data-dph="${i}" type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0">
       ${state.drawMsg && state.drawMsg.i===i ? `<span class="note">${esc(state.drawMsg.t)}</span>` : ""}</div>
-    ${mode==="auto" ? (combo ? units() : single()) + `<div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-start;margin-top:8px"><div style="flex:1 1 240px;min-width:0">${layoutSvg(it)}</div>
+    ${mode==="auto" ? (combo ? units() : single()) + `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:end;margin-top:8px">
+        ${hasDoor ? `<label class="f" style="width:150px">Handle length (mm)<input id="dh-${i}" data-dh="${i}" type="text" inputmode="numeric" autocomplete="off" value="${esc(s.handle||"")}" placeholder="e.g. 600"></label>
+        <label class="row" style="gap:6px;align-items:center"><input id="dl-${i}" data-dl="${i}" type="checkbox" ${s.lock ? "checked" : ""}> Lock</label>` : ""}
+        <label class="f" style="width:170px">Profile size (on drawing)<input id="dps-${i}" data-dps="${i}" autocomplete="off" value="${esc(s.profileSize||"")}" placeholder="e.g. 16x45 mm"></label></div>` + `<div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-start;margin-top:8px"><div style="flex:1 1 240px;min-width:0">${layoutSvg(it)}</div>
       ${s.photo && s.photo.data ? `<div style="flex:0 1 150px"><img src="${s.photo.data}" alt="Site sketch" style="max-height:150px;max-width:100%;border-radius:6px;border:1px solid var(--line)"><div class="note">Site sketch, for you to copy. Not printed.</div></div>` : ""}</div>` : ""}
   </div>`;
 }
@@ -2211,6 +2219,7 @@ function layoutSvg(it){
     if(c.kind==="F") g += `<text x="${mx}" y="${cy+4}" font-size="10" text-anchor="middle" fill="#2b2f33">FIX</text>`;
     else if(c.kind[0]==="W"){ const hg = c.kind==="WR" ? x+w : x, lk = c.kind==="WR" ? x : x+w; g += `<polyline points="${lk},${y} ${hg},${cy} ${lk},${y+h}" fill="none" stroke="#6d6a64" stroke-dasharray="4 3"/><line x1="${lk + (c.kind==="WR"?4:-4)}" x2="${lk + (c.kind==="WR"?4:-4)}" y1="${cy-8}" y2="${cy+8}" stroke="#2b2f33" stroke-width="2.5" stroke-linecap="round"/>`; }
     else { const d = c.kind.endsWith(">") ? 1 : -1, l = Math.min(w*0.3, 20); g += `<line x1="${mx-d*l}" x2="${mx+d*l}" y1="${cy}" y2="${cy}" stroke="#2b2f33" stroke-width="2"/><polyline points="${mx+d*l-d*7},${cy-5} ${mx+d*l},${cy} ${mx+d*l-d*7},${cy+5}" fill="none" stroke="#2b2f33" stroke-width="2"/>`; } });
+  (L.corners||[]).forEach(cm => { const xx = c2(cm)+2; g += `<line x1="${xx}" x2="${xx}" y1="2" y2="${H+10}" stroke="#a8854f" stroke-width="2" stroke-dasharray="6 3 1 3"/><text x="${xx+3}" y="${H+9}" font-size="8" fill="#a8854f">corner</text>`; });
   return `<svg viewBox="0 0 ${W+4} ${H+10}" width="100%" style="max-width:340px;display:block" role="img" aria-label="Drawing preview">${g}</svg>`;
 }
 const SYS_LAYOUTS = {"SYNCHRO":["F","S<","S>","F"], "2+1":["F","S<","S<"], "3+1":["F","S<","S<","S<"], "ONE FIX AND SLIDE":["F","S<"], "SINGLE SLIDE":["S<"], "4+1":["F","S<","S<","S<","S<"], "5+1":["F","S<","S<","S<","S<","S<"], "2+4 SYNCHRO":["F","S<","S<","S>","S>","F"], "2+6 SYNCHRO":["F","S<","S<","S<","S>","S>","S>","F"], "SWING DOOR":["W"], "FIX PARTITION WITHOUT TRACK":["F"], "FIX PARTITION WITH TRACK":["F"]};
@@ -2350,13 +2359,13 @@ function slimLayout(it){
     const units = (s.units||[]).map(u => ({...u, w:u.width, wu:u.widthUnit, h:u.height, hu:u.heightUnit}));
     const L = comboLayout(units); if(!L.wmm || !L.hmm) return null;
     const put = (e, x0, y0) => { const u = e.u; addRun(unitPanels(u), x0, y0, e.wmm, e.hmm, u.glass, u, /WITH TRACK/i.test(u.system||u.sys||"")); };
-    let cx = 0; L.cols.forEach(c => { let top = L.hmm - c.bottom.hmm; put(c.bottom, cx + (c.wmm - c.bottom.wmm)/2, top); c.tops.forEach(t => { top -= t.hmm; put(t, cx + (c.wmm - t.wmm)/2, top); }); cx += c.wmm; });
+    const corners = []; let cx = 0; L.cols.forEach(c => { if(c.corner) corners.push(cx); let top = L.hmm - c.bottom.hmm; put(c.bottom, cx + (c.wmm - c.bottom.wmm)/2, top); c.tops.forEach(t => { top -= t.hmm; put(t, cx + (c.wmm - t.wmm)/2, top); }); cx += c.wmm; });
     const wu = String((units[0]||{}).wu || "INCH"), f = {MM:1, CM:10, INCH:25.4, FT:304.8}[wu.toUpperCase()] || 25.4, r = mm => Math.round(mm/f*100)/100;
-    return {W:L.wmm, H:L.hmm, cells, colour:s.colour, wTxt:`W ${r(L.wmm)} ${wu.toLowerCase()}`, hTxt:`H ${r(L.hmm)} ${wu.toLowerCase()}`, brand: s.range ? rangeBrand(s.range) : ""};
+    return {W:L.wmm, H:L.hmm, cells, corners, handle:num(s.handle), lock:!!s.lock, colour:s.colour, wTxt:`W ${r(L.wmm)} ${wu.toLowerCase()}`, hTxt:`H ${r(L.hmm)} ${wu.toLowerCase()}`, brand: s.range ? rangeBrand(s.range) : ""};
   }
   const d = slimDims(it), sys = String(s.system||"").toUpperCase(), hBlank = String(s.height ?? "").trim()==="";
   addRun(panelsOf(s), 0, 0, d.wmm, d.hmm, s.glass, s, sys === "FIX PARTITION WITH TRACK");
-  return {W:d.wmm, H:d.hmm, cells, colour:s.colour, wTxt:`W ${s.width} ${String(s.widthUnit||"FT").toLowerCase()}`, hTxt: hBlank ? `H ${ft1(d.hmm/304.8)} ft` : `H ${s.height} ${String(s.heightUnit||"FT").toLowerCase()}`, brand: s.range ? rangeBrand(s.range) : ""};
+  return {W:d.wmm, H:d.hmm, cells, corners:[], handle:num(s.handle), lock:!!s.lock, colour:s.colour, wTxt:`W ${s.width} ${String(s.widthUnit||"FT").toLowerCase()}`, hTxt: hBlank ? `H ${ft1(d.hmm/304.8)} ft` : `H ${s.height} ${String(s.heightUnit||"FT").toLowerCase()}`, brand: s.range ? rangeBrand(s.range) : ""};
 }
 function renderLayout(doc, L, x, y, w, h, o){
   const out = {anchors:[]}; if(!L || !L.cells.length) return out;
@@ -2400,9 +2409,12 @@ function renderLayout(doc, L, x, y, w, h, o){
       if(c.kind[0] === "W"){ const hinge = c.kind === "WR" ? cx + cw : cx, lock = c.kind === "WR" ? cx : cx + cw;
         doc.setDrawColor(...(big ? PX.mute : [120,120,120])); doc.setLineDashPattern(big ? [1.4,1] : [0.8,0.6], 0); doc.setLineWidth(big ? 0.3 : 0.2);
         doc.line(lock, cy, hinge, cy + ch/2); doc.line(hinge, cy + ch/2, lock, cy + ch); doc.setLineDashPattern([], 0);
-        const hx = lock + (c.kind === "WR" ? 1 : -1) * (big ? 2.4 : 1.2), hl = Math.min(ch*0.16, big ? 16 : 6);
-        doc.setDrawColor(...PX.ink); doc.setLineWidth(big ? 0.9 : 0.5); doc.line(hx, cy + ch*0.52 - hl/2, hx, cy + ch*0.52 + hl/2);
-        out.anchors.push({kind:"door", x:hx, y:cy + ch*0.52 + hl/2}); }
+        const hx = lock + (c.kind === "WR" ? 1 : -1) * (big ? 2.4 : 1.2), hl = L.handle ? Math.min(L.handle*k, ch*0.8) : Math.min(ch*0.16, big ? 16 : 6), hc = L.handle ? Math.min(cy + ch - Math.max(1050*k, hl/2 + 1), cy + ch*0.55) : cy + ch*0.52;
+        doc.setDrawColor(...PX.ink); doc.setLineWidth(big ? 0.9 : 0.5); doc.line(hx, hc - hl/2, hx, hc + hl/2);
+        if(L.lock){ const ls = big ? 2 : 1, lx = hx + (c.kind === "WR" ? 1 : -1) * (big ? 1.8 : 0.9) - ls/2; doc.setLineWidth(big ? 0.35 : 0.2); doc.rect(lx, hc + hl/2 + (big ? 1.5 : 0.8), ls, ls, "S"); }
+        if(big && L.handle){ doc.setFont("helvetica","bold"); doc.setFontSize(5); doc.setTextColor(...PX.ink); const ht = `${nIN(L.handle)} MM HANDLE`, ty = hc + hl/2 + (L.lock ? 7 : 3.5);
+          if(ty < cy + ch - 2){ const tw = doc.getTextWidth(ht) + 1.6; doc.setFillColor(...PX.glass); doc.rect(mx - tw/2, ty - 2.1, tw, 2.9, "F"); doc.text(ht, mx, ty, {align:"center"}); } }
+        out.anchors.push({kind:"door", x:hx, y:hc + hl/2}); }
       else if(c.kind[0] === "S"){ const dir = c.kind.endsWith(">") ? 1 : -1, len = Math.max(big ? 5 : 2.4, Math.min(cw*0.42, big ? 16 : 7)), ay = cy + ch*0.5;
         doc.setDrawColor(...PX.ink); doc.setLineWidth(big ? 0.45 : 0.3); const a = mx - dir*len/2, tip = mx + dir*len/2, hd = big ? 1.9 : 1.1;
         doc.line(a, ay, tip, ay); doc.line(tip, ay, tip - dir*hd, ay - hd*0.6); doc.line(tip, ay, tip - dir*hd, ay + hd*0.6); }
@@ -2417,6 +2429,9 @@ function renderLayout(doc, L, x, y, w, h, o){
         const ls = doc.splitTextToSize(r.b.label.toUpperCase(), Math.max(10, cw - 3)).slice(0,2), ty = r.y + r.hh/2 + (r === c._b[0] && c._b.length === 1 ? 4.5 : 1);
         if(c.div.v || c.div.h || c.kind[0]==="W"){ pill(ls, mx, ty, 5.3, r.b.name ? r.t.fill : PX.glass); doc.setTextColor(...(r.b.name ? r.t.text : PX.mute)); }
         doc.text(ls, mx, ty, {align:"center"}); if(!out.anchors.some(a => a.kind === "glass" && a.name === r.b.label)) out.anchors.push({kind:"glass", name:r.b.label, glass:r.b.name, x:mx, y:r.y + r.hh*0.8}); }); });
+    (L.corners||[]).forEach(cxm => { const xx = X(cxm); doc.setDrawColor(...PX.ink); doc.setLineWidth(big ? 0.3 : 0.25); doc.setLineDashPattern(big ? [3,1,0.6,1] : [1,0.6], 0);
+      doc.line(xx, fy - (big ? 9 : 1.5), xx, fy + fh + (big ? 2 : 1.5)); doc.setLineDashPattern([], 0);
+      if(big){ doc.setFillColor(...PX.gold); doc.roundedRect(xx - 7, fy + fh + 2.2, 14, 3.6, 0.8, 0.8, "F"); doc.setFont("helvetica","bold"); doc.setFontSize(4.8); doc.setTextColor(255); doc.text("90° CORNER", xx, fy + fh + 4.75, {align:"center"}); } });
     out.anchors.push({kind:"profile", x:fx + Math.min(fw*0.1, 8), y:fy + fh});
     if(nodim) return Object.assign(out, {fx, fy, fw, fh});
     if(!big){ doc.setFont("helvetica","normal"); doc.setFontSize(5.6); doc.setTextColor(95); doc.text(L.wTxt, fx + fw/2, fy + fh + 3.4, {align:"center"});
@@ -2444,6 +2459,36 @@ function renderLayout(doc, L, x, y, w, h, o){
     return Object.assign(out, {fx, fy, fw, fh});
   }catch(e){ return out; /* drawing problems never stop the PDF */ }
 }
+function drawPlan(doc, L, x, y, w, h){ // top view of an L / U shaped run, walls in profile colour, door swing arcs
+  try{
+    const runs = []; let start = 0; [...(L.corners||[]), L.W].forEach(cm => { runs.push([start, cm]); start = cm; });
+    const dirs = [[0,1],[1,0],[0,-1],[-1,0]]; let px = 0, py = 0; const segs = [];
+    runs.forEach((r, i) => { const d = dirs[i % 4], len = r[1]-r[0]; segs.push({x1:px, y1:py, x2:px + d[0]*len, y2:py + d[1]*len, r, d}); px += d[0]*len; py += d[1]*len; });
+    const ext = []; segs.forEach(g => L.cells.filter(c => c.kind[0] === "W" && Math.abs(c.y + c.h - L.H) < 2 && c.x >= g.r[0] - 1 && c.x + c.w <= g.r[1] + 1).forEach(c => {
+      const off = (c.kind === "WR" ? c.x + c.w : c.x) - g.r[0], hx0 = g.x1 + g.d[0]*off, hy0 = g.y1 + g.d[1]*off; ext.push([hx0 - g.d[1]*c.w, hy0 + g.d[0]*c.w]); }));
+    const xs = [...segs.flatMap(g => [g.x1, g.x2]), ...ext.map(e => e[0])], ys = [...segs.flatMap(g => [g.y1, g.y2]), ...ext.map(e => e[1])], minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const spanX = Math.max(maxX - minX, 1), spanY = Math.max(maxY - minY, 1), k = Math.min((w-16)/spanX, (h-22)/spanY);
+    const ox = x + 8 + ((w-16) - spanX*k)/2 - minX*k, oy = y + 12 + ((h-22) - spanY*k)/2 - minY*k, P = (a,b) => [ox + a*k, oy + b*k];
+    doc.setFont("helvetica","bold"); doc.setFontSize(6.6); doc.setTextColor(...PX.gold); doc.text("PLAN VIEW (TOP)", x + w/2, y + 5, {align:"center"});
+    let pc = profileRgb(L.colour); if(pc[0]*0.3 + pc[1]*0.59 + pc[2]*0.11 > 165) pc = pc.map(v => Math.round(v*0.72));
+    segs.forEach(g => { const [a1,b1] = P(g.x1,g.y1), [a2,b2] = P(g.x2,g.y2); doc.setDrawColor(...pc); doc.setLineWidth(1.3); doc.line(a1,b1,a2,b2);
+      const horiz = g.d[1] === 0, bp = [...new Set(L.cells.filter(c => Math.abs(c.y + c.h - L.H) < 2).flatMap(c => [c.x, c.x + c.w]).filter(v => v >= g.r[0] - 1 && v <= g.r[1] + 1).map(Math.round))].sort((m,n) => m-n);
+      doc.setFont("helvetica","bold"); doc.setFontSize(5.6); doc.setTextColor(...PX.ink);
+      for(let j=0;j<bp.length-1;j++){ const o1 = bp[j]-g.r[0], o2 = bp[j+1]-g.r[0], [m1,n1] = P(g.x1 + g.d[0]*(o1+o2)/2, g.y1 + g.d[1]*(o1+o2)/2), t = nIN(bp[j+1]-bp[j]);
+        if(j){ const [tx0,ty0] = P(g.x1 + g.d[0]*o1, g.y1 + g.d[1]*o1); doc.setDrawColor(...PX.ink); doc.setLineWidth(0.2); if(horiz) doc.line(tx0, ty0-1.6, tx0, ty0+1.6); else doc.line(tx0-1.6, ty0, tx0+1.6, ty0); }
+        if(horiz) doc.text(t, m1, n1 + (g.d[0] > 0 ? -2 : 4.5), {align:"center"}); else doc.text(t, m1 + (g.d[1] > 0 ? -2.2 : 4.4), n1 + doc.getTextWidth(t)/2, {angle:90}); }
+      // doors in this run
+      L.cells.filter(c => c.kind[0] === "W" && Math.abs(c.y + c.h - L.H) < 2 && c.x >= g.r[0] - 1 && c.x + c.w <= g.r[1] + 1).forEach(c => {
+        const off = (c.kind === "WR" ? c.x + c.w : c.x) - g.r[0], sgn = c.kind === "WR" ? -1 : 1, hxm = g.x1 + g.d[0]*off, hym = g.y1 + g.d[1]*off;
+        const nrm = [-g.d[1], g.d[0]], [hx, hy] = P(hxm, hym), rr = c.w*k, [tx, ty] = [hx + nrm[0]*rr, hy + nrm[1]*rr], [ex, ey] = P(hxm + g.d[0]*c.w*sgn, hym + g.d[1]*c.w*sgn);
+        doc.setDrawColor(255,255,255); doc.setLineWidth(1.6); doc.line(hx, hy, ex, ey);
+        doc.setDrawColor(...PX.ink); doc.setLineWidth(0.35); doc.line(hx, hy, tx, ty);
+        doc.setDrawColor(...PX.mute); doc.setLineWidth(0.2); doc.setLineDashPattern([0.8,0.6],0);
+        const a0 = Math.atan2(ty-hy, tx-hx), a1x = Math.atan2(ey-hy, ex-hx); let da = a1x - a0; while(da > Math.PI) da -= 2*Math.PI; while(da < -Math.PI) da += 2*Math.PI;
+        let lx = tx, ly = ty; for(let s2=1;s2<=12;s2++){ const a = a0 + da*s2/12, nx = hx + rr*Math.cos(a), ny = hy + rr*Math.sin(a); doc.line(lx, ly, nx, ny); lx = nx; ly = ny; } doc.setLineDashPattern([],0); }); });
+    doc.setFont("helvetica","normal"); doc.setFontSize(5); doc.setTextColor(...PX.mute); doc.text("SIZES IN MM  ·  DOOR SWING INDICATIVE", x + w/2, y + h - 1.5, {align:"center"});
+  }catch(e){}
+}
 function drawSystem(doc, it, x, y, w, h){ return renderLayout(doc, slimLayout(it), x, y, w, h, {big:false, nodim:!!it._nodim}); }
 function drawElevation(doc, it, x, y, w, h){ return renderLayout(doc, slimLayout(it), x, y, w, h, {big:true}); }
 function drawCombo(doc, s, x, y, w, h, big){ return renderLayout(doc, slimLayout({slim:s}), x, y, w, h, {big:!!big, nodim:!!s._nodim}); }
@@ -2462,12 +2507,14 @@ function pxElevation(doc, x, no, q, f){
   doc.setDrawColor(...PX.gold); doc.setLineWidth(0.5); doc.line(13, 39.2, 13+doc.getTextWidth(title), 39.2);
   doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(...PX.mute); doc.text(`${it.name}  ·  ${d.mmTxt}  ·  ${s.colour||""} finish  ·  Qty ${num(it.qty)}`, 13, 44.5);
   doc.setFontSize(6.3); doc.text("ALL DIMENSIONS IN MM  ·  FEET-INCHES BELOW  ·  NOT TO SCALE", W-13, 37, {align:"right"});
-  const R = Object.assign(drawElevation(doc, it, 34, 50, W-68, 116) || {}, {brand: s.range ? rangeBrand(s.range) : ""});
+  const LL = slimLayout(it), hasCorner = !!(LL && LL.corners && LL.corners.length);
+  const R = Object.assign((hasCorner ? renderLayout(doc, LL, 24, 50, W-118, 116, {big:true}) : drawElevation(doc, it, 34, 50, W-68, 116)) || {}, {brand: s.range ? rangeBrand(s.range) : ""});
+  if(hasCorner){ doc.setDrawColor(...PX.rule); doc.setLineWidth(0.25); doc.setFillColor(255,255,255); doc.roundedRect(W-88, 52, 75, 78, 2, 2, "FD"); drawPlan(doc, LL, W-88, 52, 75, 78); }
   // callouts along the bottom, each with a leader line to the drawing
   const calls = [];
-  calls.push({t:`${s.colour||""} ${R.brand||rangeBrand(s.range||"") || ""} slim profile`.replace(/\s+/g," ").trim(), a:(R.anchors||[]).find(a => a.kind==="profile")});
+  calls.push({t:`${s.colour||""} ${R.brand||rangeBrand(s.range||"") || ""} slim profile${s.profileSize ? " " + s.profileSize : ""}`.replace(/\s+/g," ").trim(), a:(R.anchors||[]).find(a => a.kind==="profile")});
   (R.anchors||[]).filter(a => a.kind==="glass").forEach(a => calls.push({t:a.name, a}));
-  { const dA = (R.anchors||[]).find(a => a.kind==="door"); if(dA) calls.push({t:"Swing door with handle", a:dA}); }
+  { const dA = (R.anchors||[]).find(a => a.kind==="door"); if(dA) calls.push({t:`Swing door${num(s.handle) ? ", " + nIN(num(s.handle)) + " mm handle" : " with handle"}${s.lock ? " + lock" : ""}`, a:dA}); }
   const cy = 178, slots = calls.slice(0,6), span = (W-95) - 13, sw = span / Math.max(slots.length, 1);
   slots.forEach((c, k) => { const cx = 13 + sw*k + sw/2; doc.setFont("helvetica","bold"); doc.setFontSize(6.4); doc.setTextColor(...PX.ink);
     const t = doc.splitTextToSize(c.t.toUpperCase(), sw - 4)[0], tw = doc.getTextWidth(t); doc.text(t, cx, cy, {align:"center"});
