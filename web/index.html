@@ -128,6 +128,22 @@ html,body{overscroll-behavior-y:contain}
 .bxp{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;align-items:end}
 @media (max-width:620px){.bxp{grid-template-columns:1fr 1fr}.bxp label:first-child{grid-column:1/-1}}
 @media (prefers-reduced-motion:no-preference){.btn,.qrow{transition:background .12s}}
+/* client payments (salesmen) */
+.pay{display:flex;flex-direction:column;gap:18px}
+.pay h2{margin:0 0 8px;font-size:16px}
+.pay .big{min-height:52px;font-size:16px;flex:1 1 150px;display:flex;align-items:center;justify-content:center;gap:8px;text-align:center}
+.pay input[type=text],.pay input[type=search],.pay input[type=date]{min-height:48px;font-size:17px}
+.pay #py-amt{font-size:26px;font-weight:700;min-height:58px}
+.pay .thumbs{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.pay .thumbs span{position:relative;display:block}
+.pay .thumbs img{height:130px;max-width:160px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.pay .thumbs button{position:absolute;top:4px;right:4px;width:34px;height:34px;border-radius:999px;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:18px;cursor:pointer}
+.pay .opt{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:12px;min-height:52px;font:inherit;color:inherit;cursor:pointer;margin-top:8px}
+.pay .opt.on{border:2px solid var(--accent);background:var(--accent-soft)}
+.pay .opt b{overflow-wrap:anywhere}
+.pay .seg{display:flex;gap:8px;flex-wrap:wrap}.pay .seg button{flex:1 1 90px;min-height:46px}
+.pay .seg .on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-deep)}
+.pay .send{width:100%;min-height:54px;font-size:17px}
 </style>
 
 <header class="bar"><div class="wrap">
@@ -135,6 +151,7 @@ html,body{overscroll-behavior-y:contain}
   <div class="hact"><button id="nav-refresh" type="button" title="Refresh" aria-label="Refresh">⟳</button><button id="nav-logout" type="button">Log out</button></div>
   <nav>
     <button id="nav-quotes" data-view="quotes">Quotes</button>
+    <button id="nav-pay" data-view="pay" hidden>Payments</button>
     <button id="nav-products" data-view="products">Products</button>
     <button id="nav-sales" data-view="sales" hidden>Sales orders</button>
     <button id="nav-glass" data-view="glass" hidden>Glass orders</button>
@@ -793,7 +810,7 @@ function deviceLabel(){ const u = navigator.userAgent;
 const gate = {state:"checking", isAdmin:false, me:null, msg:"", code:"", staff:[], devices:[], busy:false};
 const staffOf = id => gate.staff.find(x => x.id === id) || null;
 function spDefault(){ const m = gate.me; return m && (m.name || m.phone) ? {id:m.id, name:m.name || "", phone:m.phone || ""} : null; }
-function logout(msg){ state.glassProbe = false; state.glassOk = false; state.gl = null; state.salesProbe = false; state.salesOk = false; state.sales = null; sess.token = ""; lsSet("agwq.token", null); lsSet("agwq.me", null); clearTimeout(syncTimer);
+function logout(msg){ state.payProbe = false; state.payOk = false; state.pay = null; state.payF = null; state.glassProbe = false; state.glassOk = false; state.gl = null; state.salesProbe = false; state.salesOk = false; state.sales = null; sess.token = ""; lsSet("agwq.token", null); lsSet("agwq.me", null); clearTimeout(syncTimer);
   Object.keys(store).forEach(k => delete store[k]); state.synced = false; syncSince = 0;
   gate.state = "login"; gate.msg = msg || ""; gate.me = null; gate.isAdmin = false; render(); }
 let pendingPoll = null;
@@ -889,6 +906,9 @@ function render(){
   const sbn = $("#nav-sales"); if(sbn) sbn.hidden = !state.salesOk;
   const gbn = $("#nav-glass"); if(gbn) gbn.hidden = !state.glassOk;
   const rbn = $("#nav-rfq"); if(rbn) rbn.hidden = !state.salesOk;
+  const pbn = $("#nav-pay"); if(pbn) pbn.hidden = !state.payOk;
+  if(gate.state==="ok" && !state.payProbe){ state.payProbe = true;
+    payOp("paylist", {}).then(r => { state.payOk = true; state.pay = {rows:r.rows || [], at:Date.now(), busy:false, err:""}; render(); }).catch(() => {}); }
   if(gate.state==="ok" && !state.glassProbe){ state.glassProbe = true;
     api("glassOrders", {}).then(r => { state.glassOk = true; state.gl = {rows:r.orders || [], err:r.error || "", at:Date.now(), busy:false, done:false, q:"", f:""}; render(); })
       .catch(e => { if(!/Unknown action/i.test(String(e.message || e))){ state.glassOk = true; render(); } }); }
@@ -902,6 +922,7 @@ function render(){
   const top = (state.error ? `<div class="banner err">${esc(state.error)}</div>` : "") + (!state.loaded && state.slow ? `<div class="banner">Can't reach the saved quotes yet. Check your connection; the list fills in when it connects.</div>` : "");
   if(state.view==="quotes") app.innerHTML = top + viewQuotes();
   else if(state.view==="sales") app.innerHTML = top + viewSales();
+  else if(state.view==="pay") app.innerHTML = top + viewPay();
   else if(state.view==="glass") app.innerHTML = top + viewGlassOrders();
   else if(state.view==="rfq") app.innerHTML = top + viewRfq();
   else if(state.view==="clients") app.innerHTML = top + viewClients();
@@ -970,6 +991,102 @@ function glassPill(o){
   if(!g) return "";
   const cls = g==="Received" ? "gReceived" : g==="Not placed" ? "gNot" : g==="Part received" ? "gPart" : g==="Ordered" ? "gOrdered" : "gDraft";
   return `<span class="pill ${cls}">Glass: ${esc(g==="Not placed" ? "order pending" : g==="Draft" ? "draft, not sent" : g.toLowerCase())}</span>`;
+}
+/* ---------- client payments (Lakshay 29 Dec 2026): the salesman sends the screenshot, amount and client;
+   Kalra or Vidhi check it against the bank and approve it ---------- */
+function payOp(act, p, files){ return glassOp("go_action", {act, ...(p || {})}, files); }
+function newPay(){ return {files:[], amt:"", q:"", found:null, cl:null, mode:"bank", date:today(), utr:"", note:"", busy:false}; }
+function loadPay(force){
+  const L = state.pay || (state.pay = {rows:null, at:0, busy:false, err:""});
+  if(L.busy || (!force && L.rows && Date.now() - L.at < 60000)) return;
+  L.busy = true; L.err = "";
+  payOp("paylist", {}).then(r => { L.rows = r.rows || []; L.at = Date.now(); }).catch(e => { L.err = String(e.message || e); L.rows = L.rows || []; })
+    .finally(() => { L.busy = false; const el = $("#py-list"); if(state.view==="pay" && el){ el.innerHTML = payRows(); bindPayRows(); } });
+}
+const PAY_ST = {sent:["With accounts","gOrdered"], done:["In ledger","gReceived"], no:["Not right","gNot"], taken:["Taken back","gDraft"]};
+function payRows(){
+  const L = state.pay || {};
+  if(L.err) return `<div class="empty">${esc(L.err)}</div>`;
+  if(!L.rows) return `<div class="empty">Loading…</div>`;
+  if(!L.rows.length) return `<div class="empty">No payments sent yet.</div>`;
+  return L.rows.map(r => { const st = PAY_ST[r.state] || [r.state, "gDraft"]; return `<div class="crow"><div style="min-width:0"><b style="overflow-wrap:anywhere">${esc(r.client)}</b><div class="qmeta">${esc([fmtDate(r.date), r.mode==="cash" ? "Cash" : r.mode==="cheque" ? "Cheque" : "Online"].join(" · "))}</div>${r.state==="no" ? `<div class="bx-err">${esc(r.why)}. Please send it again.</div>` : ""}${r.state==="sent" ? `<button class="btn ghost" style="padding-left:0" data-paydel="${r.id}">Take back</button>` : ""}</div>
+    <div style="text-align:right"><div class="amt">Rs. ${inr(r.amount, 0)}</div><span class="pill ${st[1]}">${esc(st[0])}</span></div></div>`; }).join("");
+}
+function payClients(){
+  const F = state.payF;
+  if(F.cl) return `<button class="opt on" id="py-clx"><span><b>${esc(F.cl.n)}</b><br><span class="qmeta">${esc([F.cl.c, F.cl.p].filter(Boolean).join(" · "))}</span></span><span class="note">Change</span></button>`;
+  return `<input id="py-q" type="search" autocomplete="off" placeholder="Name, city or mobile" value="${esc(F.q)}"><div id="py-res">${payFound()}</div>`;
+}
+function payFound(){
+  const F = state.payF;
+  if(F.q.trim().length < 2) return "";
+  if(F.finding) return `<p class="note">Searching…</p>`;
+  if(!F.found) return "";
+  return F.found.length ? F.found.map((c, i) => `<button class="opt" data-pycl="${i}"><span><b>${esc(c.n)}</b><br><span class="qmeta">${esc([c.c, c.p].filter(Boolean).join(" · "))}</span></span></button>`).join("") : `<p class="note">No client found. Check the spelling, or ask the office to add him.</p>`;
+}
+function viewPay(){
+  const F = state.payF || (state.payF = newPay());
+  if(!state.pay || !state.pay.rows) setTimeout(() => loadPay(false), 0);
+  return `<h1>Client payment</h1>
+  <section class="panel pay">
+    <div><h2>1. Screenshot or photo</h2>${F.files.length ? `<div class="thumbs">${F.files.map((f, i) => `<span><img src="${f.data}" alt="Photo ${i + 1}"><button data-pyrm="${i}" aria-label="Remove photo ${i + 1}">×</button></span>`).join("")}</div>` : ""}
+      <div class="row"><button class="btn big" id="py-gal">Choose screenshot</button><button class="btn big" id="py-cam">Take photo</button></div>
+      <input type="file" id="py-f1" accept="image/*" multiple hidden data-plain><input type="file" id="py-f2" accept="image/*" capture="environment" hidden data-plain></div>
+    <div><h2><label for="py-amt">2. Amount</label></h2><input type="text" id="py-amt" inputmode="numeric" placeholder="Rs." value="${esc(F.amt)}"></div>
+    <div><h2>3. Client</h2><div id="py-cl">${payClients()}</div></div>
+    <div><h2>How did he pay?</h2><div class="seg">${[["bank","UPI / bank"],["cheque","Cheque"],["cash","Cash"]].map(m => `<button class="btn ${F.mode===m[0] ? "on" : ""}" data-pymode="${m[0]}">${m[1]}</button>`).join("")}</div>
+      <div class="grid" style="margin-top:12px"><label class="f">Date he paid<input type="date" id="py-date" max="${today()}" value="${esc(F.date)}"></label>
+      <label class="f">${F.mode==="cheque" ? "Cheque no." : F.mode==="cash" ? "Receipt no." : "UTR / transaction no."} (if you have it)<input type="text" id="py-utr" value="${esc(F.utr)}"></label></div></div>
+    <div><button class="btn primary send" id="py-send" ${F.busy ? "disabled" : ""}>${F.busy ? "Sending…" : "Send to accounts"}</button><p class="note" style="margin:8px 0 0">Kalra or Vidhi match it with the bank. Then it is in the client's ledger.</p></div>
+  </section>
+  <div class="row"><h2 style="margin:0">Sent payments</h2><span class="spacer"></span><button class="btn" id="py-rf">Refresh</button></div>
+  <div class="list" id="py-list">${payRows()}</div>`;
+}
+function bindPayRows(){
+  document.querySelectorAll("[data-paydel]").forEach(b => b.onclick = async () => { b.disabled = true;
+    try{ await payOp("paydel", {id:b.getAttribute("data-paydel")}); toast("Taken back"); }catch(e){ toast(String(e.message || e)); } loadPay(true); });
+}
+function bindPayClient(){
+  const F = state.payF, box = $("#py-cl"), again = () => { box.innerHTML = payClients(); bindPayClient(); };
+  const q = $("#py-q");
+  if(q) q.oninput = () => { F.q = q.value; clearTimeout(F.tm); const v = F.q.trim(), n = F.no = (F.no || 0) + 1, res = () => { const r = $("#py-res"); if(r){ r.innerHTML = payFound(); bindPayFound(again); } };
+    F.found = null; F.finding = v.length >= 2; res();
+    if(v.length >= 2) F.tm = setTimeout(() => payOp("payfind", {q:v}).then(r => { if(n !== F.no) return; F.found = r.rows || []; F.finding = false; res(); }).catch(e => { if(n !== F.no) return; F.finding = false; res(); toast(String(e.message || e)); }), 350); };
+  bindPayFound(again);
+  const x = $("#py-clx"); if(x) x.onclick = () => { F.cl = null; again(); const i = $("#py-q"); if(i) i.focus(); };
+}
+function bindPayFound(again){
+  const F = state.payF;
+  document.querySelectorAll("[data-pycl]").forEach(b => b.onclick = () => { F.cl = F.found[+b.getAttribute("data-pycl")]; again(); });
+}
+function bindPay(){
+  const F = state.payF; if(!F) return;
+  const add = async inp => { const l = [...inp.files]; inp.value = ""; if(!l.length) return;
+    if(F.files.length + l.length > 4){ toast("Up to 4 photos"); return; }
+    try{ F.files = F.files.concat(await filesToData(l)); }catch(e){ toast(String(e.message || e)); } keep(); render(); };
+  const keep = () => { const a = $("#py-amt"), d = $("#py-date"), u = $("#py-utr"); if(a) F.amt = a.value; if(d) F.date = d.value; if(u) F.utr = u.value; };
+  const g = $("#py-gal"), c = $("#py-cam"), f1 = $("#py-f1"), f2 = $("#py-f2");
+  g.onclick = () => f1.click(); c.onclick = () => f2.click(); f1.onchange = () => add(f1); f2.onchange = () => add(f2);
+  document.querySelectorAll("[data-pyrm]").forEach(b => b.onclick = () => { keep(); F.files.splice(+b.getAttribute("data-pyrm"), 1); render(); });
+  $("#py-amt").oninput = e => { F.amt = e.target.value; }; $("#py-date").onchange = keep; $("#py-utr").oninput = keep;
+  document.querySelectorAll("[data-pymode]").forEach(b => b.onclick = () => { keep(); F.mode = b.getAttribute("data-pymode"); render(); });
+  $("#py-rf").onclick = () => { toast("Refreshing…"); loadPay(true); };
+  bindPayClient(); bindPayRows();
+  $("#py-send").onclick = async () => {
+    keep(); if(F.busy) return;
+    const amt = num(String(F.amt).replace(/[^0-9.]/g, ""));
+    if(!F.files.length){ toast("Add the screenshot or a photo"); return; }
+    if(!(amt > 0)){ toast("Type the amount"); $("#py-amt").focus(); return; }
+    if(!F.cl){ toast("Choose the client"); return; }
+    if(!F.date){ toast("Choose the date he paid"); return; }
+    F.busy = true; render();
+    try{
+      const p = {cl:F.cl.id, amt, mode:F.mode, date:F.date, utr:F.utr, ...(F.again ? {again:1} : {})};
+      const r = await payOp("paynew", p, F.files.map((f, i) => ({...f, fname:`Payment ${F.cl.n.slice(0, 40)} ${i + 1}.jpg`})));
+      if(r.dup){ F.busy = false; F.again = confirm(r.dup + "\n\nIs this another payment? Press OK and send it again."); render(); return; }
+      state.payF = newPay(); render(); window.scrollTo(0, 0); toast("Sent to accounts"); loadPay(true);
+    }catch(e){ F.busy = false; render(); toast(String(e.message || e)); }
+  };
 }
 /* ---------- glass quote requests (Pavas 5 Dec 2026 17:02) ---------- */
 function glassOp(op, p, files){ return api("glassOp", {op, p:p || {}, files:files || []}); }
@@ -1685,6 +1802,7 @@ function bind(){
       render();
     };
   }
+  if(state.view==="pay") bindPay();
   if(state.view==="sales"){
     const S = state.sales || {};
     const rf = $("#salesRefresh"); if(rf) rf.onclick = () => loadSales(true);
@@ -2743,6 +2861,7 @@ async function exportCsv(){
 function refreshApp(){
   if(state.view==="sales"){ loadSales(true); render(); toast("Refreshing sales orders…"); return; }
   if(state.view==="glass"){ loadGlass(true); render(); toast("Refreshing glass orders…"); return; }
+  if(state.view==="pay"){ loadPay(true); toast("Refreshing payments…"); return; }
   if(state.view==="edit" && state.dirty){ toast("Save the quote first, then refresh."); return; }
   location.reload();
 }
