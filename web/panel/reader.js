@@ -71,12 +71,19 @@ function fit(g,I,G,first,range){
   }
   return best;
 }
-// "WPF" label on the lower line: 14-segment strokes, checked at a few on/off places
+// Is the lower line really the "WPF" screen? The meter also shows IND, kVAr, volts etc. there.
+// Compares the lettering with real WPF photos (Dec 2026), letter by letter; 1 = identical. Real WPF >= 0.90, other screens <= 0.54.
+const NX=50,NY=28,WPF_T="77777777777787777777777666777678888888887667776778777777777777777777777776556755678888888765677657887787767777777766777777654576556778888876556775678877776467777776467777754566766674788888556677777888777752677777752677777436777777537888873478888888887777316777777416777772377777773278888714888888888877772167777773167777613777777723788887158888888888777712777777621777776147777777237888861588888898887776127777777227777761577787761488888516888888988877761377777771377777515777877615888885278888888888777514777777614778875267777775258888842788888888887775267777776257788753677777653788888547788887888877764777777765678777655568765558888886666888767888777667777777767777776545777556788888866568876678897775567777776477778754567876678888888456788767888977733666777743777777347788777888888872588888888899777227557657227778761478888888888888616888888889997761353675471277788615888888888888885078888888899977613326753613777875168888888888888841788888888999776031477534047888851688888888888888328888888889997750326776330577888427888888888888882388888888899977404577775416778784378888888888888724888888898999774367777765367778845888888888888887468888888988997756777777766777887678888888888888877888888899889977777777777777778877888888888888888888888899999999777777777777777788888888888888888888888899999999997777777777888778888888888888888888889888999999999977777777888888788888888888888888889899889999999999",LETTERS=[[0,17],[17,34],[34,50]],WPF_MIN=.75;
 function label(I){
-  const on=[[268,372],[273,340],[320,372],[323,342],[369,372],[372,342],[299,340],[296,380],[335,328],[385,328],[332,361],[383,361]],off=[[309,350],[308,385],[356,385],[356,350],[402,380],[345,378],[394,378]];
-  let best=-9;for(let dx=-12;dx<=12;dx+=2)for(let dy=-10;dy<=10;dy+=2){let a=0,b=0;
-    for(const p of on)a+=box(I,p[0]+dx-2,p[1]+dy-2,p[0]+dx+3,p[1]+dy+3);for(const p of off)b+=box(I,p[0]+dx-2,p[1]+dy-2,p[0]+dx+3,p[1]+dy+3);
-    best=Math.max(best,b/off.length-a/on.length);}
+  let best=-1;const o=new Float32Array(NX*NY);
+  for(let dy=-12;dy<=12;dy+=2)for(let dx=-14;dx<=14;dx+=2){
+    for(let j=0;j<NY;j++)for(let i=0;i<NX;i++){const x=258+i*3+dx,y=318+j*3+dy;o[j*NX+i]=box(I,x-1,y-1,x+3,y+3);}
+    let worst=1;
+    for(const [p,q] of LETTERS){const n=(q-p)*NY;let sa=0,sb=0,u=0,v=0,w=0;
+      for(let j=0;j<NY;j++)for(let i=p;i<q;i++){sa+=o[j*NX+i];sb+=+WPF_T[j*NX+i];}sa/=n;sb/=n;
+      for(let j=0;j<NY;j++)for(let i=p;i<q;i++){const a=o[j*NX+i]-sa,b=WPF_T[j*NX+i]-sb;u+=a*b;v+=a*a;w+=b*b;}
+      worst=Math.min(worst,u/Math.sqrt(v*w+1e-6));if(worst<best)break;}
+    best=Math.max(best,worst);}
   return best;
 }
 const val=t=>t[0]==='1'?1:parseInt(t.slice(1),10)/100;
@@ -87,7 +94,8 @@ function readMeter(px,w,h){
   const out={found:true,quad:q,cos:null,wpf:null,alarm:null,conf:0,confSub:0,wpfLabel:label(I),raw:[m,s]};
   const ok=(f,min)=>f&&f.conf>=min&&f.tot>=4.2;
   if(ok(m,.45)&&(m.txt[0]==='0'||m.txt==='100')){out.cos=val(m.txt);out.conf=m.conf;}
-  if(ok(s,.4)){if(s.txt[0]==='A')out.alarm=s.txt;else if(s.txt[0]==='0'||s.txt==='100'){out.wpf=val(s.txt);out.confSub=s.conf;}}
+  if(ok(s,.4)){if(s.txt[0]==='A')out.alarm=s.txt;else if(out.wpfLabel>=WPF_MIN&&(s.txt[0]==='0'||s.txt==='100')){out.wpf=val(s.txt);out.confSub=s.conf;}}
+  out.isWpf=out.wpfLabel>=WPF_MIN;
   return out;
 }
 root.readMeter=readMeter;if(typeof module!=='undefined')module.exports={readMeter};

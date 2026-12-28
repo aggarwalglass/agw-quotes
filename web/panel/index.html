@@ -43,7 +43,7 @@
 <body>
 <header><b>Panel Reading</b><span id="who"></span></header>
 <main id="app"></main>
-<script src="reader.js?v=1"></script>
+<script src="reader.js?v=2"></script>
 <script>
 const API='https://aggarwal-glass.sh-spectre.com/website/action/agw-panel-api';
 const app=document.getElementById('app'),$=s=>app.querySelector(s);
@@ -106,15 +106,13 @@ async function take(f){
   let r={found:false};
   for(const m of [1280,1800]){const c=draw(img,m);let t;try{t=readMeter(c.getContext('2d').getImageData(0,0,c.width,c.height).data,c.width,c.height)}catch(e){t={found:false}}
     if(!r.found||(r.cos==null&&t.cos!=null)||(t.cos!=null&&r.wpf==null&&!r.alarm&&(t.wpf!=null||t.alarm)))r=t;if(r.cos!=null&&(r.wpf!=null||r.alarm))break}
-  // the lower line also shows volts, amps etc.: only take it as WPF when the letters WPF are there
-  if(r.wpf!=null&&r.wpfLabel<20)r.wpf=null;
   cur.r=r;const c=draw(img,900);cur.pic=c.toDataURL('image/jpeg',.62);cur.ref=rnd();confirmView();
 }
 function confirmView(){
   const r=cur.r,s=ST.find(x=>x[0]===cur.state),off=cur.state==='both_off',miss=r.cos==null||(r.wpf==null&&!off);
   let n='';
   if(!r.found||r.cos==null)n='<div class="note a">Could not read the photo clearly. Take it again, close and straight, or type the numbers.<br>फोटो साफ़ नहीं पढ़ी गई। पास से सीधी फोटो लें, या नंबर लिखें।</div>';
-  else if(r.wpf==null&&!off)n='<div class="note a">WPF is not visible. Press the arrow button on the meter till WPF shows, then take the photo again.<br>मीटर पर तीर वाला बटन दबाएं जब तक WPF न दिखे, फिर फोटो लें।</div>';
+  else if(r.wpf==null&&!off)n='<div class="note a">The lower line is not showing WPF. Press the arrow button on the meter till the letters <b>WPF</b> show, then take the photo again.<br>नीचे वाली लाइन में WPF नहीं है। मीटर पर तीर वाला बटन दबाएं जब तक <b>WPF</b> न लिखा आए, फिर दोबारा फोटो लें।</div>';
   if(!off&&r.alarm)n+=`<div class="note a">The meter shows alarm ${esc(r.alarm)}. You chose "${s[1]}". Please check the machines.<br>कृपया मशीन की हालत दोबारा देखें।</div>`;
   app.innerHTML=`<h2>Check the numbers<small>नंबर मिलाकर सेव करें</small></h2><img class="shot" alt="Meter photo" src="${cur.pic}">${n}
     <div class="rd"><label>Main reading (cos φ)<input id="c" inputmode="decimal" maxlength="4" value="${r.cos==null?'':r.cos.toFixed(2)}"></label>
@@ -137,9 +135,9 @@ async function save(){
   const b64=cur.pic.split(',')[1],parts=[],Z=5000;for(let i=0;i<b64.length;i+=Z)parts.push(b64.slice(i,i+Z));
   let next=0,err='';const work=async()=>{while(next<parts.length&&!err){const k=next++;const r=await api('chunk',{ref:cur.ref,seq:k,data:parts[k]},3);if(!r.ok)err=r.error}};
   await Promise.all([work(),work(),work(),work()]);
-  let r=err?{ok:false,error:err}:await api('save',{ref:cur.ref,n:parts.length,state:cur.state,cos:c,wpf:w,rcos:cur.r.cos,rwpf:cur.r.wpf,alarm:cur.r.alarm});
+  let r=err?{ok:false,error:err}:await api('save',{ref:cur.ref,n:parts.length,state:cur.state,cos:c,wpf:w,rcos:cur.r.cos,rwpf:cur.r.wpf,alarm:cur.r.alarm,lab:cur.r.found?(cur.r.isWpf?1:0):''});
   if(!r.ok){btns.forEach(b=>b.disabled=false);return say(r.error)}
-  home(r.reading.low?`<div class="note b"><b>Saved. Reading is below ${MIN.toFixed(2)}.</b> The office has been informed.<br>रीडिंग कम है, ऑफिस को सूचना भेज दी गई है।</div>`:'<div class="note g"><b>Saved. Reading is fine.</b><br>सेव हो गया, रीडिंग ठीक है।</div>');
+  home(r.told?`<div class="note a"><b>Saved, but please correct this:</b><br>${esc(r.told)}</div>`:r.reading.low?`<div class="note b"><b>Saved. Reading is below ${MIN.toFixed(2)}.</b> Please get the capacitor panel checked.<br>सेव हो गया। रीडिंग ${MIN.toFixed(2)} से कम है, कैपेसिटर पैनल चेक करवाएं।</div>`:'<div class="note g"><b>Saved. Reading is fine.</b><br>सेव हो गया, रीडिंग ठीक है।</div>');
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();

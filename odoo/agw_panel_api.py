@@ -2,8 +2,8 @@
 # Santosh Kumar Chandel (contact in ICP agw.pr.partner_ids, NOT an Odoo user) photographs the factory power-factor meter
 # (L&T etaCON M) with: both machines ON / one machine ON / both machines OFF. The phone reads cos phi + WPF from the photo,
 # he confirms, and the reading is stored in x_agw_panel_reading with the photo.
-# WhatsApp to ICP agw.pr.alert_partner_ids ONLY when cos phi or WPF is below ICP agw.pr.min_pf (0.95), or when the app read a
-# low number and he changed it to a good one. Nothing is sent when all is well.
+# 28 Dec 2026 (Lakshay): NO WhatsApp to him per reading any more. He gets one message a week, only if there is a problem, from
+# odoo/agw_panel_daily.py, which also reminds Santosh. Here, a wrongly taken reading is answered to Santosh himself on WhatsApp.
 # Phones: x_agw_fr_device, name starts "Panel App - " (approve in Phone Approvals).
 P = request.params
 op = (P.get('op') or '').strip()
@@ -67,7 +67,7 @@ def send_wa(text):
     # approved template "AGW Office message (any text)"; one line only (WhatsApp refuses line breaks in a variable)
     tpl = SU['whatsapp.template'].search([('template_name', '=', 'agw_office_message'), ('status', '=', 'approved')], limit=1)
     sent = 0
-    for ap in SU['res.partner'].browse(ids('agw.pr.alert_partner_ids', '2688')).exists():
+    for ap in SU['res.partner'].browse(ids('agw.pr.partner_ids', '26363')).exists():
         dg = digits(ap.x_wa_mobile or ap.phone)[-10:]
         if tpl and len(dg) == 10:
             comp = SU['whatsapp.composer'].with_context(active_model='res.partner', active_ids=[ap.id]).create({
@@ -127,6 +127,7 @@ try:
         ref = alnum(P.get('ref'))
         if len(ref) < 16:
             raise UserError('Restart the app and try again.')
+        told = ''
         r = RD.search([('x_ref', '=', ref)], limit=1)
         if not r:
             st = P.get('state') or ''
@@ -149,32 +150,33 @@ try:
             changed = (rcos is not None and rcos != cos) or (rwpf is not None and rwpf != wpf)
             hid = (rcos is not None and rcos < MIN and cos >= MIN) or (rwpf is not None and rwpf < MIN and (wpf is None or wpf >= MIN))
             nm = '%s - %s' % ((now + IST).strftime('%d-%m-%Y %I:%M %p'), STATES[st])
+            # what is wrong with the way it was taken (told to Santosh, in the app and on WhatsApp)
+            alarm = alnum(P.get('alarm'))[:6]
+            wrong = []
+            if st != 'both_off' and alarm == 'A03':
+                wrong.append('मीटर पर A03 है (मशीन बंद), पर आपने "%s" चुना है। मशीन की सही हालत चुनें।' % STATES[st])
+            if st != 'both_off' and P.get('lab') == '0':
+                wrong.append('फोटो में नीचे वाली लाइन पर WPF नहीं है। मीटर का तीर वाला बटन दबाएं, जब WPF लिखा आए तब फोटो लें।')
+            elif changed:
+                wrong.append('फोटो में नंबर %s पढ़ा गया, पर आपने cos %.2f / WPF %s लिखा है। साफ़ फोटो लेकर दोबारा भेजें।' % (
+                    'cos %s / WPF %s' % (rcos if rcos is not None else '-', rwpf if rwpf is not None else '-'), cos, '%.2f' % wpf if wpf is not None else '-'))
             r = RD.create({'x_name': nm, 'x_ref': ref, 'x_at': now, 'x_state': st, 'x_cos': cos, 'x_wpf': wpf or 0.0, 'x_has_wpf': wpf is not None,
-                           'x_alarm': alnum(P.get('alarm'))[:6], 'x_low': low, 'x_changed': changed, 'x_by': dv.x_name[len(PRE):],
+                           'x_alarm': alarm, 'x_low': low, 'x_changed': changed, 'x_by': dv.x_name[len(PRE):],
                            'x_read': 'cos %s / WPF %s' % (rcos if rcos is not None else '-', rwpf if rwpf is not None else '-'), 'x_photo': pic})
             att = ATT.create({'name': 'Panel %s.jpg' % nm.replace(':', '.'), 'datas': pic, 'mimetype': 'image/jpeg', 'res_model': 'x_agw_panel_reading', 'res_id': r.id})
             at = att.generate_access_token()[0]
             url = '%s/web/image/%s?access_token=%s' % (ICP.get_param('web.base.url'), att.id, at)
             r.write({'x_photo_url': url})
-            if low or hid:
-                bits = ['Power factor now %.2f%s' % (cos, ' (LOW)' if cos < MIN else '')]
-                if wpf is not None:
-                    bits.append('weekly WPF %.2f%s' % (wpf, ' (LOW)' if wpf < MIN else ''))
-                txt = 'PANEL WARNING, below %.2f: %s. %s, %s.' % (MIN, ', '.join(bits), STATES[st], (now + IST).strftime('%d-%m-%Y %I:%M %p'))
-                if changed:
-                    txt += ' The app had read %s and %s changed it.' % (r.x_read, r.x_by)
-                txt += ' Photo: ' + url
-                note = ''
+            if hid:
+                r.write({'x_low': True})
+            if wrong:
+                told = ' '.join(wrong)
                 try:
-                    note = 'WhatsApp sent' if send_wa(txt) else 'WhatsApp not sent: no template or number'
+                    note = 'Told Santosh' if send_wa('Panel Reading %s: %s' % ((now + IST).strftime('%d-%m-%Y %I:%M %p'), told + ' ऐप में सही रीडिंग दोबारा डालें।')) else 'Santosh not told: no template or number'
                 except Exception as ex:
-                    note = 'WhatsApp failed: %s' % ex
-                if note != 'WhatsApp sent':
-                    mid = SU['ir.model'].search([('model', '=', 'x_agw_panel_reading')], limit=1).id
-                    for uid in ids('agw.pr.approver_user_ids', '8'):
-                        SU['mail.activity'].create({'res_model_id': mid, 'res_id': r.id, 'user_id': uid, 'activity_type_id': 4, 'summary': txt[:200], 'date_deadline': today})
+                    note = 'Santosh not told: %s' % ex
                 r.write({'x_alert': note[:200]})
-        out = {'ok': True, 'reading': ser(r)}
+        out = {'ok': True, 'reading': ser(r), 'told': told}
 
     elif op == 'list':
         need_device()
