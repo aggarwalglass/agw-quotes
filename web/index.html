@@ -658,6 +658,141 @@ function bxOutHtml(m, r){
   ${gate.isAdmin && state.prices && costDisc(m) && r.unit ? `<div class="row bx-out"><span class="note">Our cost (owner only): profile ${costDisc(m)}% off MRP, GST extra</span><span class="spacer"></span><span class="note">Rs. ${inr(Math.round((r.profileRate ?? r.rate)*(1-costDisc(m)/100)),0)}</span></div>` : ""}
   ${r.special ? `<div class="bx-warn">This height needs an extra-long side profile. The price is an estimate; confirm it before sending.</div>` : ""}`;
 }
+/* ---------- railings (Lakshay 29 Dec 2026): Rex at MRP less discount, Fly Metals by weight at NALCO + conversion ---------- */
+const RAIL_FIN = ["Mill finish","Shot blast","Powder coating","Anodize","PVDF","Wooden"];
+const RX = { // Rex Railing MRP (price list 7-11-2023, same as Feb 2022), by finish: mill, shot blast, powder, anodize, PVDF, wooden
+  profile: [
+    {id:"RA12", name:"RA 12 continuous glass profile", p:[1433,1719,1678,1729,1842,1949], cap:[232,308,308,375,375,null]},
+    {id:"RA11", name:"RA 11 continuous glass profile", p:[1531,1650,1614,1660,1792,1873], cap:[232,308,308,375,375,null]},
+    {id:"RA10", name:"RA 10 continuous glass profile", p:[1546,1665,1620,1665,1778,1868], cap:[208,285,285,352,352,null]},
+    {id:"RA1002", name:"RA 1002 continuous glass profile", p:[1899,2035,1999,2058,2180,2300], cap:[245,322,322,388,388,null]},
+    {id:"RL110", name:"Rexline RL 110 continuous profile", p:[1160,1160,1160,1160,1160,1160], cap:[81,81,81,81,81,null], note:"Rexline MRP from our bills (Rs. 1,160/ft); send the Rexline list to price by finish"}],
+  bracket: [
+    {id:"RA12B100", name:"RA 12 B glass bracket 100 mm", p:[1267,1468,1458,1602,1652,1682]},
+    {id:"RA12B150", name:"RA 12 B glass bracket 150 mm", p:[1585,1813,1793,1950,2017,2061]},
+    {id:"RA10B100", name:"RA 10 B glass bracket 100 mm", p:[1223,1420,1414,1558,1608,1638]},
+    {id:"RA10B150", name:"RA 10 B glass bracket 150 mm", p:[1538,1769,1745,1903,1974,2017]},
+    {id:"RL300", name:"Rexline RL 300 bracket 60 mm", p:[1115,1115,1115,1115,1115,1115], note:"MRP worked back from our bills"}],
+  spigot: [
+    {id:"RA1008", name:"RA 1008 square spigot 130 mm", p:[2155,2450,2450,2450,2450,2620]},
+    {id:"RA1009", name:"RA 1009 square spigot 210 mm", p:[2765,3060,3060,3060,3060,3395]},
+    {id:"RA1006", name:"RA 1006 round spigot 130 mm", p:[2362,2697,2697,2697,2697,2870]},
+    {id:"RA1007", name:"RA 1007 round spigot 210 mm", p:[2989,3333,3333,3333,3333,3670]},
+    {id:"RA1010", name:"RA 1010 short flat baluster 335 mm", p:[2583,2881,2881,2881,2881,3400]}],
+  rail: [ // rail per rft; bend = outer bend, con = connector, wall = wall conceal, cap = end cap (per pc); epdm per rft
+    {id:"R2017", name:"20 x 17 handrail", p:[252,302,261,272,317,338], bend:null, con:null, wall:[232,310,310,332,375,null], cap:[138,215,215,282,282,null], epdm:0},
+    {id:"R2530", name:"25 x 30 handrail", p:[487,558,527,545,612,631], bend:[626,784,784,784,784,784], con:111, wall:[255,332,332,355,398,null], cap:[141,218,218,285,285,null], epdm:81},
+    {id:"R3232", name:"32 x 32 handrail", p:[485,555,528,543,620,637], bend:[725,885,885,885,885,885], con:150, wall:[262,342,342,362,409,null], cap:[141,218,218,285,285,null], epdm:81},
+    {id:"R4040", name:"40 x 40 square handrail", p:[537,631,595,618,717,749], bend:[1042,1315,1315,1315,1315,1315], con:228, wall:[265,342,342,365,412,null], cap:[178,255,255,322,322,null], epdm:81},
+    {id:"R42", name:"42 mm round handrail", p:[442,535,490,505,590,616], bend:[885,1156,1156,1156,1156,1156], con:188, wall:[265,338,338,362,410,null], cap:[161,238,238,305,305,null], epdm:81},
+    {id:"R50", name:"50 mm round handrail", p:[613,706,670,693,793,825], bend:[1140,1407,1407,1407,1407,1407], con:228, wall:[292,369,369,389,435,null], cap:[168,252,252,319,319,null], epdm:111},
+    {id:"R5035", name:"50 x 35 diamond handrail", p:[520,614,567,595,678,714], bend:[980,1250,1250,1250,1250,1250], con:228, wall:[262,338,338,362,410,null], cap:[175,252,252,319,319,null], epdm:81}]};
+const FM = { // Fly Metals: profiles by weight (kg per 12 ft, brochure 2026), hardware per piece (rate card 21-12-2026, net wholesale)
+  profile: [["C1","C-1",7.55],["C2","C-2",11.0],["C3","C-3",20.05],["C4","C-4",8.0],["C5","C-5",11.0],["C6","C-6",22.25],["C7","C-7 LED",11.65],["C8","C-8",12.05],["C9","C-9",16.75],["C10","C-10",7.7],["C11","C-11",15.25],["C13","C-13 commercial",6.9]].map(([id,n,kg]) => ({id, name:`Continue panel ${n} profile`, kg})),
+  bracket: [["T","T bracket",157],["TH","T bracket (heavy)",204.5],["D","D bracket",180.5],["V1","V1 bracket",162.25],["V2","V2 bracket",127.25],["V3","V3 bracket",185.5],["S4","S4 square bracket",292.75],["O5","O5 oval bracket",228],["F6","F6 ferry bracket",248.1],["D7","D7 diamond bracket",242.8],["D8","D8 diamond bracket",344.3],["D9","D9 diamond bracket",218.2]].map(([id,name,pc]) => ({id, name, pc})),
+  spigot: [["F5","Spigot (F) 5 inch",179.35],["F9C","Spigot (F) 9 inch cross",349.6],["F9F","Spigot (F) 9 inch flat",323],["L5","Spigot (L) 5 inch",211.5],["L9C","Spigot (L) 9 inch cross",367.4],["L9F","Spigot (L) 9 inch flat",360.5],["Y5","Spigot (Y) 5 inch",214.5],["Y9C","Spigot (Y) 9 inch cross",377.75],["Y9F","Spigot (Y) 9 inch flat",367.4],["X5","Spigot (X) 5 inch",214.13],["X9C","Spigot (X) 9 inch cross",363.95],["X9F","Spigot (X) 9 inch flat",317.38]].map(([id,name,pc]) => ({id, name, pc})),
+  rail: [["S25","25 mm square pipe",2.0,26.6,22.7,32.5],["S40","40 mm square pipe",3.2,34.4,41.6,77.8],["S50","50 mm square pipe",4.1,38.3,58.8,141],["R38","38 mm round pipe",2.3,30.5,28.55,52],["R50","50 mm round pipe",3.15,32.45,32.6,97.6],["RECT","Rectangle pipe",5.0,42.2,72.2,204],["RECTS","Rectangle pipe (small)",3.0,26.6,34.4,92.2],["LED1","LED single pipe",4.6,30.5,47,85.3],["NLED","Without LED pipe",4.6,30.5,47,85.3],["LED2","LED dual pipe",4.0,26.6,34.4,113.8],["TRI","Triangle pipe",3.85,30.5,47,121],["INC","Incline pipe",4.2,32.45,51.6,184.2],["OVAL","Oval pipe",3.9,30.5,43.4,148.2],["P6040","60/40 pipe",4.9,36.35,47,153.4],["O38","38 mm octagon pipe",2.8,34.4,34.4,67],["O45","45 mm octagon pipe",3.5,31.5,48,92.2],["P5040","50/40 pipe",3.3,34.4,43.4,94],["DIA","Diamond pipe",4.6,26.6,39.8,121],["EYE","Eye pipe",4.4,30.5,43.4,135.4],["COM","Commercial pipe",2.6,22.7,30.5,52],["STRIP","Strip pipe",1.3,22.7,22.7,52]].map(([id,name,kg,wall,con,bend]) => ({id, name, kg, wall, con, bend}))};
+const TOUGH_STEPS = (() => { const a = []; for(let v=12; v<=240; v+=6) a.push(v); return a; })(); // Odoo measurement table for toughened glass: each side up to the next 6 inch, at least 12 inch
+const chargeIn = inch => TOUGH_STEPS.find(v => v >= inch - 1e-6) || Math.ceil(inch/6)*6;
+function railCfg(){ const r = (state.firm && state.firm.rail) || {};
+  const d = (k, v) => (r[k] === undefined || r[k] === "" ? v : num(r[k]));
+  return {rexDisc:d("rexDisc",61), nalco:d("nalco",312.05), nalcoDate:r.nalcoDate || "18 Dec 2026", conv:d("conv",60), coat:d("coat",45), margin:d("margin",40), anchor:d("anchor",30.03), epdm:d("epdm",31.59), extraFt:d("extraFt",1), glassRate:d("glassRate",0), maxPanel:d("maxPanel",48)}; }
+const RAIL_FIX = [["profile","Continuous glass profile (floor channel)"],["bracket","Glass brackets"],["spigot","Spigots"]];
+function railList(m, kind){ return (m.brand === "fly" ? FM : RX)[kind] || []; }
+function railCalc(m){
+  const C = railCfg(), fly = m.brand === "fly", fi = Math.max(0, RAIL_FIN.indexOf(m.finish||"Powder coating"));
+  const runs = (m.runs||[]).map(r => ({...r, mm: toMm(r.len, r.lu||"FT")})).filter(r => r.mm > 0);
+  if(!runs.length) return {err:"Enter the running length of at least one side."};
+  const hMm = toMm(m.h, m.hu||"INCH"); if(!(hMm > 0)) return {err:"Enter the glass height."};
+  const base = railList(m, m.fix||"profile").find(x => x.id === m.base); if(!base) return {err:"Choose the profile, bracket or spigot."};
+  const hr = m.rail ? railList(m, "rail").find(x => x.id === m.rail) : null;
+  const corners = Math.max(0, Math.round(num(m.corners))), wallEnds = Math.max(0, Math.round(num(m.wallEnds)));
+  const openEnds = Math.max(0, 2*runs.length - 2*corners), freeEnds = Math.max(0, openEnds - wallEnds);
+  const totFt = runs.reduce((a, r) => a + r.mm/304.8, 0);
+  const billFt = runs.reduce((a, r) => a + Math.ceil(r.mm/304.8 + C.extraFt - 1e-6), 0); // hardware: each side's length + extra, rounded up to a full foot
+  const lines = [], kgRate = C.nalco + C.conv;
+  const rexC = mrp => mrp * (1 - C.rexDisc/100);
+  const add = (label, qty, unit, cost) => { if(qty > 0 && cost >= 0) lines.push({label, qty, unit, cost, amt: qty*cost}); };
+  // glass panels per side, charged by the toughened measurement table
+  const maxP = Math.max(12, C.maxPanel) * 25.4; let panels = 0, sqftNet = 0, sqftCh = 0; const pieces = [];
+  runs.forEach(r => { const n = Math.max(1, Math.ceil(r.mm / maxP - 1e-9)); panels += n; const w = r.mm / n / 25.4, h = hMm / 25.4;
+    sqftNet += w*h*n/144; sqftCh += chargeIn(w)*chargeIn(h)*n/144; pieces.push(`${n} x ${Math.round(w*10)/10}" x ${Math.round(h*10)/10}"`); });
+  const fixQty = m.fix === "profile" ? billFt : panels * Math.max(1, Math.round(num(m.perPanel) || 2));
+  if(m.fix === "profile"){
+    if(fly){ add(`${base.name} (${Math.round(base.kg/12*1000)/1000} kg/ft at Rs. ${inr(kgRate,2)}/kg)`, billFt, "ft", base.kg/12*kgRate); add("Powder coating / colour (local)", billFt, "ft", C.coat); }
+    else { add(`${base.name}, ${RAIL_FIN[fi]}`, billFt, "ft", rexC(base.p[fi])); if(base.cap && base.cap[fi] != null) add("Profile end cap", openEnds, "pcs", rexC(base.cap[fi])); }
+    add("Anchor fasteners", billFt, "pcs", C.anchor);
+  } else {
+    add(fly ? base.name : `${base.name}, ${RAIL_FIN[fi]}`, fixQty, "pcs", fly ? base.pc : rexC(base.p[fi]));
+    add("Anchor fasteners", fixQty, "pcs", C.anchor);
+  }
+  if(hr){ const railFt = billFt, bars = runs.reduce((a, r) => a + Math.max(0, Math.ceil((r.mm/304.8 + C.extraFt)/16) - 1), 0);
+    if(fly){ add(`${hr.name} handrail (${Math.round(hr.kg/12*1000)/1000} kg/ft)`, railFt, "ft", hr.kg/12*kgRate); add("Handrail coating / colour (local)", railFt, "ft", C.coat);
+      add("Handrail elbow", corners, "pcs", hr.bend); add("Handrail wall concealed", wallEnds, "pcs", hr.wall); add("Handrail connector", bars, "pcs", hr.con); add("Handrail end cap", freeEnds, "pcs", hr.wall); add("Handrail EPDM rubber", railFt, "ft", C.epdm); }
+    else { add(`${hr.name}, ${RAIL_FIN[fi]}`, railFt, "ft", rexC(hr.p[fi])); if(hr.bend) add("Handrail outer bend", corners, "pcs", rexC(hr.bend[fi])); if(hr.wall && hr.wall[fi] != null) add("Handrail wall conceal", wallEnds, "pcs", rexC(hr.wall[fi]));
+      if(hr.con) add("Handrail connector", bars, "pcs", rexC(hr.con)); if(hr.cap && hr.cap[fi] != null) add("Handrail end cap", freeEnds, "pcs", rexC(hr.cap[fi])); if(hr.epdm) add("Handrail EPDM rubber", railFt, "ft", rexC(hr.epdm)); } }
+  const hwCost = lines.reduce((a, l) => a + l.amt, 0), mk = 1 + C.margin/100;
+  const glassRate = num(m.glassRate) || C.glassRate, glassAmt = sqftCh * glassRate;
+  return {runs, totFt, billFt, panels, pieces, sqftNet, sqftCh, glassRate, glassAmt, lines, hwCost, hwSell: hwCost*mk, corners, wallEnds, freeEnds, base, hr, fi, C, fly};
+}
+function railItems(m){ const r = railCalc(m); if(r.err) return null;
+  const brand = r.fly ? "Fly Metals" : "Rex", what = m.fix === "profile" ? r.base.name : `${r.base.name} (${Math.round(num(m.perPanel)||2)} per glass panel)`;
+  const sides = r.runs.map((x,i) => `${x.label || "Side " + (i+1)} ${x.len} ${(x.lu||"FT").toLowerCase()}`).join(", ");
+  const comp = r.lines.map(l => `${l.label.replace(/ \(.*?\)$/, "")} ${qtyTxt(Math.round(l.qty*100)/100)} ${l.unit}`).join("; ");
+  const fin = r.fly ? (m.colour || "colour as selected") : RAIL_FIN[r.fi];
+  const hw = {name:`${brand} aluminium glass railing: ${what}${r.hr ? " with " + r.hr.name : ""}`,
+    desc:`Running length ${qtyTxt(Math.round(r.totFt*100)/100)} ft (${sides}). Finish: ${fin}. ${r.corners ? r.corners + " corner" + (r.corners>1?"s":"") + ". " : ""}Includes: ${comp}.`,
+    hsn:"7610", qty: Math.round(r.totFt*100)/100, unit:U_RFT, rate: Math.round(r.hwSell / r.totFt * 100)/100, disc:0, gst:18,
+    rail:{brand:m.brand, fix:m.fix, base:m.base, rail:m.rail||"", finish:m.finish||"", runs:m.runs, h:m.h, hu:m.hu, corners:m.corners, wallEnds:m.wallEnds, perPanel:m.perPanel}};
+  if(!(r.glassRate > 0)) return [hw];
+  const gl = {name: m.glassName || "Toughened glass for railing", desc:`${r.panels} panel${r.panels>1?"s":""}: ${r.pieces.join(", ")}. Glass height ${m.h} ${(m.hu||"INCH").toLowerCase()}. Charged as per measurement (each side to the next 6 inch): ${inr(r.sqftCh)} sq ft (actual ${inr(r.sqftNet)} sq ft).`,
+    hsn:"7007", qty: Math.round(r.sqftCh*100)/100, unit:U_SQFT, rate: r.glassRate, disc:0, gst:18};
+  return [hw, gl];
+}
+function railEditor(){ const m = state.rail, r = railCalc(m), C = railCfg(), fly = m.brand === "fly";
+  const opt = (arr, v) => arr.map(x => `<option value="${esc(x.id)}" ${x.id===v?"selected":""}>${esc(x.name)}</option>`).join("");
+  const units = (id, k, v) => `<select id="${id}" data-rl="${k}">${["FT","INCH","MM"].map(u => `<option ${v===u?"selected":""}>${u}</option>`).join("")}</select>`;
+  return `<div class="bx" id="railPanel"><div class="row"><h2 style="margin:0">Add railing</h2><span class="spacer"></span><button class="btn ghost" id="railClose">Close</button></div>
+  <div class="grid">
+   <label class="f">Brand<select id="rl-brand" data-rl="brand"><option value="rex" ${!fly?"selected":""}>Rex</option><option value="fly" ${fly?"selected":""}>Fly Metals</option></select></label>
+   <label class="f">Fixing<select id="rl-fix" data-rl="fix">${RAIL_FIX.map(([v,t]) => `<option value="${v}" ${m.fix===v?"selected":""}>${t}</option>`).join("")}</select></label>
+   <label class="f" style="grid-column:1/-1">${m.fix==="profile" ? "Profile" : m.fix==="bracket" ? "Bracket" : "Spigot"}<select id="rl-base" data-rl="base"><option value="">Choose</option>${opt(railList(m, m.fix||"profile"), m.base)}</select></label>
+   ${m.fix !== "profile" ? `<label class="f">${m.fix==="bracket" ? "Brackets" : "Spigots"} per glass panel<input id="rl-pp" data-rl="perPanel" type="text" inputmode="numeric" value="${esc(m.perPanel ?? 2)}"></label>` : ""}
+   <label class="f" style="grid-column:1/-1">Handrail<select id="rl-rail" data-rl="rail"><option value="">No handrail</option>${opt(railList(m, "rail"), m.rail)}</select></label>
+   ${fly ? `<label class="f">Colour<input id="rl-colour" data-rl="colour" autocomplete="off" value="${esc(m.colour||"")}" placeholder="e.g. Black matt"></label>` : `<label class="f">Finish<select id="rl-finish" data-rl="finish">${RAIL_FIN.map(f => `<option ${(m.finish||"Powder coating")===f?"selected":""}>${f}</option>`).join("")}</select></label>`}
+   <label class="f">Glass height<input id="rl-h" data-rl="h" type="text" inputmode="decimal" autocomplete="off" value="${esc(m.h||"")}" placeholder="e.g. 42"></label>
+   <label class="f">Unit${units("rl-hu","hu",m.hu||"INCH")}</label>
+  </div>
+  <div class="bxg"><div class="row"><b>Running length, side by side</b><span class="note">Each side is charged ${C.extraFt} ft extra for cutting, rounded up to a full foot.</span></div>
+   ${(m.runs||[]).map((x,i) => `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><input id="rl-lab-${i}" data-rlr="${i}:label" style="width:120px" autocomplete="off" value="${esc(x.label||"")}" placeholder="Side ${i+1}" aria-label="Side ${i+1} name"><input id="rl-len-${i}" data-rlr="${i}:len" style="width:90px" type="text" inputmode="decimal" autocomplete="off" value="${esc(x.len||"")}" placeholder="Length" aria-label="Side ${i+1} length"><select id="rl-lu-${i}" data-rlr="${i}:lu" aria-label="Side ${i+1} unit">${["FT","INCH","MM"].map(u => `<option ${(x.lu||"FT")===u?"selected":""}>${u}</option>`).join("")}</select>${(m.runs||[]).length>1 ? `<button class="btn ghost" data-rlrm="${i}">Remove</button>` : ""}</div>`).join("")}
+   <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn" id="rlAddRun">+ Side</button>
+    <label class="f" style="width:120px">Corners<input id="rl-corners" data-rl="corners" type="text" inputmode="numeric" value="${esc(m.corners ?? 0)}"></label>
+    <label class="f" style="width:150px">Ends into a wall<input id="rl-wall" data-rl="wallEnds" type="text" inputmode="numeric" value="${esc(m.wallEnds ?? 0)}"></label></div></div>
+  <div class="bxg"><div class="row"><b>Glass</b><span class="note">Panels up to ${C.maxPanel}" wide. Charged as per the toughened measurement table: each side up to the next 6 inch.</span></div>
+   <div class="grid"><label class="f" style="grid-column:1/-1">Glass on quote<input id="rl-gname" data-rl="glassName" autocomplete="off" value="${esc(m.glassName||"")}" placeholder="e.g. 12 mm clear toughened glass"></label>
+   <label class="f">Rate per sq ft (Rs.)<input id="rl-grate" data-rl="glassRate" type="text" inputmode="decimal" autocomplete="off" value="${esc(m.glassRate||"")}" placeholder="${C.glassRate ? inr(C.glassRate,0) : "Blank: glass not added"}"></label></div></div>
+  <div id="railOut">${railOutHtml(m, r)}</div>
+  <div class="row"><span class="note">Prices before GST. Hardware and glass go into the quote as two lines.</span><span class="spacer"></span><button class="btn primary" id="railAdd" ${r.err?"disabled":""}>Add to quote</button></div></div>`;
+}
+function railOutHtml(m, r){
+  if(r.err) return `<div class="row bx-out"><span class="note">${esc(r.err)}</span></div>`;
+  const own = gate.isAdmin, mk = 1 + r.C.margin/100;
+  return `<div class="row bx-out"><span>Running length ${inr(r.totFt)} ft · hardware charged on ${r.billFt} ft · ${r.panels} glass panel${r.panels>1?"s":""}</span></div>
+  ${r.lines.map(l => `<div class="row bx-out"><span class="note" style="min-width:0">${esc(l.label)} · ${qtyTxt(Math.round(l.qty*100)/100)} ${l.unit}${own ? ` × cost Rs. ${inr(l.cost)}` : ""}</span><span class="spacer"></span><span>Rs. ${inr(l.amt*mk,0)}</span></div>`).join("")}
+  <div class="row bx-out"><span>Railing hardware</span><span class="spacer"></span><b>Rs. ${inr(r.hwSell,0)} · Rs. ${inr(r.hwSell/r.totFt,0)}/rft</b></div>
+  ${r.glassRate ? `<div class="row bx-out"><span class="note">Glass: ${esc(r.pieces.join(", "))} · ${inr(r.sqftCh)} sq ft charged (actual ${inr(r.sqftNet)}) × Rs. ${inr(r.glassRate,0)}</span><span class="spacer"></span><b>Rs. ${inr(r.glassAmt,0)}</b></div>` : `<div class="row bx-out"><span class="note">Glass ${inr(r.sqftCh)} sq ft charged (actual ${inr(r.sqftNet)}). Enter a rate to add it.</span></div>`}
+  ${own ? `<div class="row bx-out"><span class="note">Owner only: hardware cost Rs. ${inr(r.hwCost,0)} (${r.fly ? `NALCO Rs. ${inr(r.C.nalco)}/kg (${esc(r.C.nalcoDate)}) + Rs. ${r.C.conv} conversion, coating Rs. ${r.C.coat}/ft` : `Rex MRP less ${r.C.rexDisc}%`}), margin ${r.C.margin}%. Change these in Firm details.</span></div>` : ""}`;
+}
+function railFirmHtml(f){ const r = f.rail || {}, C = railCfg(), inp = (k, label, ph) => `<label class="f">${label}<input id="fr-${k}" data-fr="${k}" type="text" inputmode="decimal" autocomplete="off" value="${esc(r[k] ?? "")}" placeholder="${esc(String(ph))}"></label>`;
+  return `<section class="panel"><h2>Railing rates</h2><p class="note" style="margin:0 0 10px">Used by Add railing. Blank fields use the value shown in grey.</p><div class="grid two">
+   ${inp("rexDisc","Rex discount on MRP (%)",61)}${inp("margin","Our margin on railing hardware (%)",40)}
+   ${inp("nalco","NALCO IE07 ingot (Rs./kg)",312.05)}<label class="f">NALCO rate date<input id="fr-nalcoDate" data-fr="nalcoDate" autocomplete="off" value="${esc(r.nalcoDate ?? "")}" placeholder="18 Dec 2026"></label>
+   ${inp("conv","Fly Metals conversion over NALCO (Rs./kg)",60)}${inp("coat","Fly Metals coating, local (Rs. per ft)",45)}
+   ${inp("anchor","Anchor fastener (Rs. each)",30.03)}${inp("epdm","Handrail EPDM rubber for Fly (Rs./ft)",31.59)}
+   ${inp("extraFt","Extra hardware per side (ft)",1)}${inp("maxPanel","Widest glass panel (inch)",48)}
+   ${inp("glassRate","Default toughened glass rate (Rs./sq ft)","none")}
+  </div></section>`;
+}
 function viewOptions(){
   const can = canEditPrices, gf = state.gForm, cf = state.cForm;
   const gstOf = g => gstRate(g.gst);
@@ -1457,8 +1592,8 @@ function viewEdit(){
     <span class="row note">GST type: <b>&nbsp;${pinState((q.client||{}).pin) ? (q.taxMode==="intra" ? `CGST + SGST (within ${esc(state.firm.state||"state")})` : `IGST (${esc(pinState(q.client.pin))})`) : "enter the client PIN code"}</b></span></div>
     <label style="display:flex;align-items:flex-start;gap:10px;margin:2px 0 10px;cursor:pointer"><input type="checkbox" id="q-areas" ${q.areas?"checked":""} style="width:20px;height:20px;margin:2px 0 0;flex:none"><span><b>Floor / area wise quote</b><br><span class="note">Headings like 1st Floor, 2nd Floor or rooms, with a total for each</span></span></label>
     <div class="items">${q.items.map((it,i)=> isSec(it) ? (q.areas ? secHtml(it, i, q, c) : "") : itemHtml(it,i,c.rows[i])).join("")}</div>
-    <div class="row" style="margin-top:10px">${q.areas ? `<button class="btn" id="addSec">Add floor / area</button>` : ""}<button class="btn" id="addItem">Add item</button><button class="btn primary" id="addBx" ${anyPrices() && !state.bx ? "" : "disabled"}>Add slim profile system</button>${anyPrices() ? "" : `<span class="note">Slim profile prices not loaded yet</span>`}</div>
-    ${state.bx ? bxEditor() : ""}
+    <div class="row" style="margin-top:10px">${q.areas ? `<button class="btn" id="addSec">Add floor / area</button>` : ""}<button class="btn" id="addItem">Add item</button><button class="btn primary" id="addBx" ${anyPrices() && !state.bx ? "" : "disabled"}>Add slim profile system</button><button class="btn primary" id="addRail" ${state.rail ? "disabled" : ""}>Add railing</button>${anyPrices() ? "" : `<span class="note">Slim profile prices not loaded yet</span>`}</div>
+    ${state.bx ? bxEditor() : ""}${state.rail ? railEditor() : ""}
   </section>
 
   <section class="panel"><div class="grid two">
@@ -1619,7 +1754,7 @@ function viewFirm(){
     <label class="f">Branch<input id="f-branch" data-f="branch" value="${esc(f.branch||"")}" placeholder="Optional"></label>
     <label class="f">UPI ID (QR code is made from this)<input id="f-upiId" data-f="upiId" value="${esc(f.upiId||"")}" placeholder="name@bank"></label>
     <label class="f" style="grid-column:1/-1">Default terms<textarea id="f-terms" data-f="terms" rows="5">${esc(f.terms)}</textarea></label>
-  </div></section>`;
+  </div></section>${railFirmHtml(f)}`;
 }
 
 /* ---------- binding ---------- */
@@ -1904,6 +2039,7 @@ function bind(){
   }
   if(state.view==="firm"){
     document.querySelectorAll("[data-f]").forEach(el => el.addEventListener("input", () => { state.firmDraft = state.firmDraft || {...state.firm}; state.firmDraft[el.dataset.f] = el.value; }));
+    document.querySelectorAll("[data-fr]").forEach(el => el.addEventListener("input", () => { state.firmDraft = state.firmDraft || {...state.firm}; state.firmDraft.rail = {...(state.firmDraft.rail || state.firm.rail || {}), [el.dataset.fr]: el.value.trim()}; }));
     on("saveFirm","click", async () => { const d = {...state.firm, ...(state.firmDraft||{})}; d.validityDays = num(d.validityDays)||15;
       if(odooFirm) ODOO_FIRM_KEYS.forEach(k => { delete d[k]; });
       try{ await db.doc("settings/firm").set(d); state.firm=d; applyOdooFirm(); state.firmDraft=null; toast("Firm details saved"); }catch(e){ toast("Couldn't save: "+(e.message||e.code)); } });
@@ -2004,6 +2140,19 @@ function bind(){
   on("addItem","click", () => { q.items.push(blankItem()); state.dirty=true; render(); const n=$(`#it-name-${q.items.length-1}`); n && n.focus(); });
   on("addBx","click", () => { const dc = state.colours.find(c=>/brush gold/i.test(c.name)) || state.colours[0]; state.bx = {range:(RANGES.find(R => state.priceDocs[R.id]) || RANGES[0]).id, sys:"", w:"", wu:"INCH", h:"", hu:"INCH", qty:1, colour: dc ? dc.name : "", parts:[], div:true}; render(); const s=$("#bx-sys"); s && s.focus(); });
   on("bxClose","click", () => { state.bx = null; render(); });
+  on("addRail","click", () => { state.rail = {brand:"rex", fix:"profile", base:"RA12", rail:"", finish:"Powder coating", h:"", hu:"INCH", runs:[{label:"", len:"", lu:"FT"}], corners:0, wallEnds:0, perPanel:2, glassName:"12 mm clear toughened glass", glassRate:""}; render(); const el = $("#rl-len-0"); el && el.focus(); });
+  on("railClose","click", () => { state.rail = null; render(); });
+  const railRefresh = () => { const r = railCalc(state.rail), o = $("#railOut"), b = $("#railAdd"); if(o) o.innerHTML = railOutHtml(state.rail, r); if(b) b.disabled = !!r.err; };
+  document.querySelectorAll("[data-rl]").forEach(el => { const k = el.dataset.rl, sel = el.tagName === "SELECT";
+    el.addEventListener(sel ? "change" : "input", () => { state.rail[k] = el.value;
+      if(k === "brand" || k === "fix"){ const L = railList(state.rail, state.rail.fix || "profile"); state.rail.base = (L[0]||{}).id || ""; if(k === "brand"){ const H = railList(state.rail, "rail"); if(state.rail.rail && !H.some(x => x.id === state.rail.rail)) state.rail.rail = ""; } }
+      if(sel) rerenderKeep(el.id); else railRefresh(); }); });
+  document.querySelectorAll("[data-rlr]").forEach(el => el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => { const [i, k] = el.dataset.rlr.split(":"); state.rail.runs[+i][k] = el.value; railRefresh(); }));
+  document.querySelectorAll("[data-rlrm]").forEach(b => b.addEventListener("click", () => { state.rail.runs.splice(+b.dataset.rlrm, 1); render(); }));
+  on("rlAddRun","click", () => { const last = state.rail.runs[state.rail.runs.length-1] || {}; state.rail.runs.push({label:"", len:"", lu: last.lu || "FT"}); if(state.rail.runs.length > 1 && !num(state.rail.corners)) state.rail.corners = state.rail.runs.length - 1; render(); const el = $(`#rl-len-${state.rail.runs.length-1}`); el && el.focus(); });
+  on("railAdd","click", () => { const its = railItems(state.rail); if(!its) return; const only = q.items.length===1 ? q.items[0] : null;
+    if(only && !String(only.name||"").trim() && !num(only.rate)) q.items.splice(0,1,...its); else q.items.push(...its);
+    state.dirty = true; state.rail = null; render(); toast(its.length > 1 ? "Added railing and glass" : "Added railing"); });
   document.querySelectorAll("[data-bx]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => {
     const k = el.dataset.bx; state.bx[k] = el.value;
     if(k==="range" && state.prices && !bxSystems().includes(state.bx.sys)) state.bx.sys = "";
