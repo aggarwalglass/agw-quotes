@@ -32,6 +32,13 @@ header.bar .wrap{display:flex;align-items:center;gap:8px 16px;padding-block:10px
 .brand{font-family:var(--f-display);font-weight:700;font-size:17px;letter-spacing:-.01em;display:flex;align-items:baseline;gap:8px}
 .brand small{font-family:var(--f-body);font-weight:500;font-size:12px;color:var(--bar-mute);letter-spacing:.06em;text-transform:uppercase}
 nav{display:flex;gap:4px;flex-wrap:wrap;flex-basis:100%}
+@media (max-width:899px){ /* Lakshay 29 Dec 2026: on phones the tabs stay on one line and scroll sideways */
+  header.bar .wrap{padding-block:8px 6px}
+  nav{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-inline:-4px;padding-inline:4px;
+    -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  nav::-webkit-scrollbar{display:none}
+  nav button{flex:0 0 auto;white-space:nowrap;padding:6px 12px}
+  nav.end{-webkit-mask-image:none;mask-image:none}}
 @media (min-width:900px){nav{flex-basis:auto;order:2;margin-left:auto}.hact{order:3;margin-left:0}}
 @media (max-width:520px){.brand small{display:none}}
 .pwrap{position:relative}
@@ -720,7 +727,10 @@ async function refreshPrices(){
 
 /* ---------- ui helpers ---------- */
 let toastT; function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true, 2600); }
-function setView(v){ if(state.view==="edit" && state.dirty && v!=="edit"){ if(!state.leaveOk){ state.leaveTarget=v; render(); return; } } state.leaveOk=false; state.leaveTarget=null; state.view=v; state.confirmDel=false; render(); window.scrollTo(0,0); }
+function navActive(){ const n = document.querySelector("nav"), b = n && n.querySelector('button[aria-current="true"]'); if(b && n.scrollWidth > n.clientWidth){ n.scrollLeft = Math.max(0, b.offsetLeft - (n.clientWidth - b.offsetWidth)/2); } navEnd(); }
+function navEnd(){ const n = document.querySelector("nav"); if(n) n.classList.toggle("end", n.scrollLeft + n.clientWidth >= n.scrollWidth - 4); }
+document.querySelector("nav").addEventListener("scroll", navEnd, {passive:true});
+function setView(v){ if(state.view==="edit" && state.dirty && v!=="edit"){ if(!state.leaveOk){ state.leaveTarget=v; render(); return; } } state.leaveOk=false; state.leaveTarget=null; state.view=v; state.confirmDel=false; render(); window.scrollTo(0,0); navActive(); }
 document.querySelectorAll("nav button[data-view]").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
 document.getElementById("nav-logout").addEventListener("click", () => { if(state.dirty && !confirmLeave()) return; logout(""); });
 function confirmLeave(){ if(state.leaveOk2){ state.leaveOk2 = false; return true; } state.leaveOk2 = true; toast("Unsaved changes. Tap Log out again to leave without saving."); return false; }
@@ -917,7 +927,7 @@ function render(){
     api("mySales", {}).then(r => { state.salesOk = true; state.sales = {rows:r.orders || [], err:r.error || "", user:r.user || "", at:Date.now(), busy:false, staffId:"", q:""}; render(); })
       .catch(e => { if(!/Unknown action/i.test(String(e.message || e))){ state.salesOk = true; render(); } }); }
   if(gate.state!=="ok"){ $("#app").innerHTML = viewLock(); bindGate(); return; }
-  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-current", String(b.dataset.view===state.view || (state.view==="edit" && b.dataset.view==="quotes"))));
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-current", String(b.dataset.view===state.view || (state.view==="edit" && b.dataset.view==="quotes")))); navEnd();
   const app = $("#app");
   const top = (state.error ? `<div class="banner err">${esc(state.error)}</div>` : "") + (!state.loaded && state.slow ? `<div class="banner">Can't reach the saved quotes yet. Check your connection; the list fills in when it connects.</div>` : "");
   if(state.view==="quotes") app.innerHTML = top + viewQuotes();
