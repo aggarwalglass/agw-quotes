@@ -1543,7 +1543,9 @@ function itemHtml(it, i, r){
     <div class="n">${i+1}</div>
     <div class="fields">
       ${it.slim && it.slim.range ? `<div class="note" style="grid-column:1/-1">Slim profile range: <b>${esc(rangeLabel(it.slim.range))}</b></div>` : ""}
-      <label class="f nm">Item<input id="it-name-${i}" data-k="name" autocomplete="off" value="${esc(it.name)}" placeholder="Type to pick a product, or write your own"></label>
+      ${it.pick && String(it.name||"").trim() === String(it.pick).trim()
+        ? `<div class="f nm"><span style="text-transform:uppercase;font-size:12px;font-weight:700;letter-spacing:.06em;opacity:.75">Item \u00b7 from product list</span><span style="display:flex;gap:6px;align-items:flex-start"><div id="it-name-${i}" data-lock="1" style="flex:1;min-width:0;padding:9px 11px;border:1px solid var(--line,#d9cfbf);border-radius:10px;background:rgba(0,0,0,.035);font-weight:600;line-height:1.35;overflow-wrap:anywhere;cursor:not-allowed" title="Picked from the product list. Tap Change to pick another.">\ud83d\udd12 ${esc(it.name)}</div><button class="btn ghost" type="button" data-unlock="${i}">Change</button></span></div>`
+        : `<label class="f nm">Item<input id="it-name-${i}" data-k="name" autocomplete="off" value="${esc(it.name)}" placeholder="Type to pick a product, or write your own"></label>`}
       ${it.pick && String(it.name||"").trim() !== String(it.pick).trim() ? `<div class="bx-warn" style="grid-column:1/-1">Name changed after picking. Odoo knows this product as "${esc(it.pick)}"; with any other name it goes to Odoo as "Quote Maker item". <button class="btn ghost" data-repick="${i}">Use "${esc(it.pick)}"</button> <button class="btn ghost" data-unpick="${i}">Keep my name</button></div>` : ""}
       <label class="f">HSN<input id="it-hsn-${i}" data-k="hsn" value="${esc(it.hsn)}" inputmode="numeric"></label>
       <label class="f">Qty<input id="it-qty-${i}" data-k="qty" type="text" inputmode="decimal" autocomplete="off" value="${esc(it.qty)}"></label>
@@ -2141,6 +2143,7 @@ function bind(){
     if(numericKeys.includes(k)) rerenderKeep(el.id);
   }));
   document.querySelectorAll('.item [data-k="name"]').forEach(el => el.addEventListener("change", () => { const it = q.items[+el.closest(".item").dataset.i]; if(it && it.pick) setTimeout(() => rerenderKeep(el.id), 0); }));
+  document.querySelectorAll("[data-unlock]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); const i = +b.dataset.unlock, it = q.items[i]; delete it.pick; it.name = ""; state.dirty = true; render(); const n = document.getElementById("it-name-" + i); if(n) n.focus(); }));
   document.querySelectorAll("[data-repick]").forEach(b => b.addEventListener("click", () => { const it = q.items[+b.dataset.repick]; it.name = it.pick; state.dirty = true; render(); }));
   document.querySelectorAll("[data-unpick]").forEach(b => b.addEventListener("click", () => { delete q.items[+b.dataset.unpick].pick; state.dirty = true; render(); }));
   document.querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", () => { q.items.splice(+b.dataset.rm,1); if(!q.items.length) q.items.push(blankItem()); state.dirty=true; render(); }));
