@@ -1544,6 +1544,7 @@ function itemHtml(it, i, r){
     <div class="fields">
       ${it.slim && it.slim.range ? `<div class="note" style="grid-column:1/-1">Slim profile range: <b>${esc(rangeLabel(it.slim.range))}</b></div>` : ""}
       <label class="f nm">Item<input id="it-name-${i}" data-k="name" autocomplete="off" value="${esc(it.name)}" placeholder="Type to pick a product, or write your own"></label>
+      ${it.pick && String(it.name||"").trim() !== String(it.pick).trim() ? `<div class="bx-warn" style="grid-column:1/-1">Name changed after picking. Odoo knows this product as "${esc(it.pick)}"; with any other name it goes to Odoo as "Quote Maker item". <button class="btn ghost" data-repick="${i}">Use "${esc(it.pick)}"</button> <button class="btn ghost" data-unpick="${i}">Keep my name</button></div>` : ""}
       <label class="f">HSN<input id="it-hsn-${i}" data-k="hsn" value="${esc(it.hsn)}" inputmode="numeric"></label>
       <label class="f">Qty<input id="it-qty-${i}" data-k="qty" type="text" inputmode="decimal" autocomplete="off" value="${esc(it.qty)}"></label>
       <label class="f">Unit<input id="it-unit-${i}" data-k="unit" value="${esc(it.unit)}" list="units"></label>
@@ -2135,10 +2136,13 @@ function bind(){
   document.querySelectorAll(".item [data-k]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => {
     const i = +el.closest(".item").dataset.i, k = el.dataset.k; q.items[i][k] = el.value; mark();
     if(k==="rate" || k==="qty" || k==="disc" || k==="name") delete q.items[i].incl;
-    if(k==="name"){ const lw = el.value.trim().toLowerCase(); const p = state.products.find(x => String(x.name||"").toLowerCase()===lw) || pLook.rows.find(x => String(x.name||"").toLowerCase()===lw); if(p){ Object.assign(q.items[i], {rate:p.price||0, unit:p.unit||U_UNITS, hsn:p.hsn||"", gst:gstRate(p.gst), desc:q.items[i].desc||p.desc||""}); rerenderKeep(el.id); return; } }
+    if(k==="name"){ const lw = el.value.trim().toLowerCase(); const p = state.products.find(x => String(x.name||"").toLowerCase()===lw) || pLook.rows.find(x => String(x.name||"").toLowerCase()===lw); if(p) q.items[i].pick = p.name; if(p){ Object.assign(q.items[i], {rate:p.price||0, unit:p.unit||U_UNITS, hsn:p.hsn||"", gst:gstRate(p.gst), desc:q.items[i].desc||p.desc||""}); rerenderKeep(el.id); return; } }
     if(k==="w" || k==="h" || k==="pcs"){ const it = q.items[i], a = itArea(it); if(a){ it.qty = a; if(!it.unit || /^(nos|units|sq\.?\s?ft|ft\u00b2)$/i.test(it.unit)) it.unit = U_SQFT; delete it.incl; } rerenderKeep(el.id); return; }
     if(numericKeys.includes(k)) rerenderKeep(el.id);
   }));
+  document.querySelectorAll('.item [data-k="name"]').forEach(el => el.addEventListener("change", () => { const it = q.items[+el.closest(".item").dataset.i]; if(it && it.pick) setTimeout(() => rerenderKeep(el.id), 0); }));
+  document.querySelectorAll("[data-repick]").forEach(b => b.addEventListener("click", () => { const it = q.items[+b.dataset.repick]; it.name = it.pick; state.dirty = true; render(); }));
+  document.querySelectorAll("[data-unpick]").forEach(b => b.addEventListener("click", () => { delete q.items[+b.dataset.unpick].pick; state.dirty = true; render(); }));
   document.querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", () => { q.items.splice(+b.dataset.rm,1); if(!q.items.length) q.items.push(blankItem()); state.dirty=true; render(); }));
   document.querySelectorAll("[data-up]").forEach(b => b.addEventListener("click", () => { const i=+b.dataset.up; [q.items[i-1],q.items[i]]=[q.items[i],q.items[i-1]]; state.dirty=true; render(); }));
   document.querySelectorAll('.item [data-k="name"]').forEach(inp => {
@@ -2370,13 +2374,14 @@ function odooProducts(qs, onDone){
   const q = String(qs||"").trim();
   if(q.length < 2){ pLook.q=""; pLook.rows=[]; pLook.busy=""; pLook.err=""; return []; }
   if(pLook.q === q || pLook.busy === q) return pLook.q === q ? pLook.rows : [];
-  pLook.busy = q; pLook.err = "";
+  if(pLook.err && pLook.errQ === q) return [];
+  pLook.busy = q; pLook.err = ""; pLook.errQ = "";
   glassOp("go_action", {act:"psearch", q}).then(r => {
     if(pLook.busy !== q) return;
     pLook.busy = ""; pLook.q = q;
     pLook.rows = (r.rows || []).map(x => ({name:x.n, code:x.c||"", price:num(x.r)||0, unit:x.u||"", hsn:x.h||"", gst:num(x.x)||18, _odoo:true}));
     onDone && onDone();
-  }).catch(e => { if(pLook.busy === q){ pLook.busy = ""; pLook.err = String(e.message||e); onDone && onDone(); } });
+  }).catch(e => { if(pLook.busy === q){ pLook.busy = ""; pLook.err = String(e.message||e); pLook.errQ = q; onDone && onDone(); } });
   return [];
 }
 function matchRows(qs, list, txt, first){
